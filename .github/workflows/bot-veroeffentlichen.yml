@@ -115,6 +115,10 @@ jobs:
           set -o pipefail
           lk agent simulate audio --yes --scenarios szenarien/audio.yaml --concurrency 2 2>&1 | tee "$RUNNER_TEMP/szenarien-audio.txt"
 
+      - name: Kennungen anzeigen, die die CLI in die Szenariodateien eingetragen hat
+        if: always()
+        run: git --no-pager diff --unified=0 -- szenarien | grep -E '^[+-]' | head -150 || true
+
       - name: Ergebnisse aufbewahren
         if: always()
         uses: actions/upload-artifact@v4
