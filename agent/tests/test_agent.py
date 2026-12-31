@@ -18,8 +18,9 @@ from agent import (
     Sitzungsdaten,
     Wegbegleiter,
     gespraechsverlauf,
+    lese_abschluss,
     lese_sitzungsdaten,
-    schreibe_notiz,
+    schreibe_abschluss,
 )
 from attrappe import AttrappenLLM
 
@@ -99,15 +100,82 @@ async def test_werkzeug_schaltet_krisenmodus() -> None:
         assert leitfaden.krisentext("Anna") in rueckgabe
 
 
+GESPRAECH = ["Person: Hallo", "Wegbegleiter: Hallo", "Person: Ich war spazieren."]
+
+
 @pytest.mark.asyncio
-async def test_notiz() -> None:
-    modell = AttrappenLLM("Heute ging es um den Spaziergang.  Du möchtest morgen wieder raus.")
-    assert await schreibe_notiz(modell, ["Person: Hallo"]) == ""  # zu kurz für eine Notiz
-    notiz = await schreibe_notiz(
-        modell, ["Person: Hallo", "Wegbegleiter: Hallo", "Person: Ich war spazieren."]
+async def test_abschluss_als_json() -> None:
+    modell = AttrappenLLM(
+        'Hier ist es: {"fazit": "Heute ging es um den Spaziergang.  Er hat dir gutgetan.", '
+        '"schritt": "Ich gehe morgen zehn Minuten raus", "gutgetan": ["Spaziergang", "Musik", "zu viel"], '
+        '"therapie": ["Schlaf"], "unbekannt": 1}'
     )
-    assert notiz == "Heute ging es um den Spaziergang. Du möchtest morgen wieder raus."
+    assert (await schreibe_abschluss(modell, ["Person: Hallo"]))["fazit"] == ""  # zu kurz
+    abschluss = await schreibe_abschluss(modell, GESPRAECH)
+    assert abschluss == {
+        "fazit": "Heute ging es um den Spaziergang. Er hat dir gutgetan.",
+        "schritt": "Ich gehe morgen zehn Minuten raus",
+        "gutgetan": ["Spaziergang", "Musik"],  # höchstens zwei
+        "therapie": ["Schlaf"],
+    }
     assert "Ich war spazieren." in _alles(modell.aufrufe[-1])
+
+
+@pytest.mark.asyncio
+async def test_abschluss_nach_krise_ohne_schritt_mit_hinweis() -> None:
+    modell = AttrappenLLM('{"fazit": "Es war heute sehr schwer.", "schritt": "Ich gehe raus", "gutgetan": [], "therapie": []}')
+    abschluss = await schreibe_abschluss(modell, GESPRAECH, krise=True)
+    assert abschluss["schritt"] == ""
+    assert str(abschluss["fazit"]).endswith(leitfaden.FAZIT_NACH_KRISE)
+
+
+def test_abschluss_ohne_json_wird_zum_fazit() -> None:
+    assert lese_abschluss("Heute ging es um Schlaf.") == {
+        "fazit": "Heute ging es um Schlaf.", "schritt": "", "gutgetan": [], "therapie": [],
+    }
+    kaputt = lese_abschluss('{"fazit": "x", "schritt": 5, "gutgetan": "nein", "therapie": [1, "Thema"]}')
+    assert kaputt == {"fazit": "x", "schritt": "", "gutgetan": [], "therapie": ["Thema"]}
+    assert lese_abschluss("")["fazit"] == ""
+
+
+def test_stand_der_person_wird_eingelesen() -> None:
+    daten = lese_sitzungsdaten(
+        '{"notizen": ["Es ging um Schlaf."], "gespraeche": 3, "anliegen": "ruhe", '
+        '"schritt": "Ich gehe raus", "schritt_status": "teilweise", '
+        '"kraftquellen": ["Rhein", "", 4, "Musik"], "befinden": 2}'
+    )
+    assert (daten.gespraeche, daten.anliegen, daten.schritt, daten.schritt_status) == (3, "ruhe", "Ich gehe raus", "teilweise")
+    assert daten.kraftquellen == ["Rhein", "Musik"] and daten.befinden == 2
+    # Unbekannte oder falsche Werte fallen auf sichere Standardwerte zurück.
+    schief = lese_sitzungsdaten('{"anliegen": "hack", "schritt_status": "x", "befinden": 9, "gespraeche": "viele"}')
+    assert (schief.anliegen, schief.schritt_status, schief.befinden, schief.gespraeche) == ("frei", "offen", None, 0)
+    assert lese_sitzungsdaten('{"befinden": true}').befinden is None
+
+
+def test_agent_kennt_den_stand() -> None:
+    agent = Wegbegleiter(
+        Sitzungsdaten(notizen=["Es ging um Schlaf."], gespraeche=2, schritt="Ich gehe raus",
+                      schritt_status="nicht", kraftquellen=["Musik"], befinden=4, anliegen="therapie")
+    )
+    text = agent.instructions
+    assert "Stand der Person" in text and "Ich gehe raus" in text and "noch nicht geschafft" in text
+    assert "Musik" in text and "Befinden zu Beginn laut Selbsteinschätzung: gut" in text
+    assert "die nächste Therapiesitzung vorbereiten" in text
+
+
+def test_begruessung_knuepft_an() -> None:
+    b = leitfaden.begruessung
+    erstes = b(vorname="Mia", erstes_mal=True)
+    assert "Mia" in erstes and "eine KI" in erstes and "wie es ihr heute geht" in erstes
+    nicht = b(erstes_mal=False, anliegen="anknuepfen", schritt="Ich gehe raus", schritt_status="nicht")
+    assert "Knüpfe an das letzte Gespräch an" in nicht and "keinen Vorwurf" in nicht and "Ich gehe raus" in nicht
+    assert "nüchternen Satz" in b(erstes_mal=False, schritt="x", schritt_status="erledigt")
+    ruhe = b(erstes_mal=False, anliegen="ruhe", schritt="Ich gehe raus")
+    assert "kurze Übung" in ruhe and "Ich gehe raus" not in ruhe  # erst Ruhe, kein Abfragen
+    schlecht = b(erstes_mal=False, anliegen="therapie", schritt="Ich gehe raus", befinden=1)
+    assert "sehr schlecht" in schlecht and "sich etwas anzutun" in schlecht
+    assert "Ich gehe raus" not in schlecht and "Therapiesitzung" not in schlecht  # Sicherheit zuerst
+    assert "Therapiesitzung vorbereiten" in b(erstes_mal=False, anliegen="therapie")
 
 
 def test_browserdaten_werden_bereinigt() -> None:
@@ -130,7 +198,7 @@ def test_anweisungen() -> None:
     assert "Spaziergang tat gut" in mit and "25 Minuten" in mit
     krise = leitfaden.baue_anweisungen(notizen=["x"], krisenmodus=True, minuten=25)
     assert "Krisenmodus" in krise and "25 Minuten" not in krise  # in der Krise wird nichts beendet
-    assert "Mia" in leitfaden.begruessung(vorname="Mia", erstes_mal=True)
+    assert "Der Weg nach vorne" in ohne
 
 
 def test_verlauf_ist_leer_ohne_gespraech() -> None:

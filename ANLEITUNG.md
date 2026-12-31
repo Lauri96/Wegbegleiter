@@ -128,13 +128,22 @@ Die Seite lädt keine fremden Skripte. Die beiden Bibliotheken liegen in `web/ve
 - [ ] Er hat in den Einstellungen einen Notfallkontakt hinterlegt.
 - [ ] Ihr habt vereinbart, wie er dir Rückmeldung gibt, wenn eine Antwort nicht gut war. Du kannst die Gespräche nicht mitlesen.
 
+## So ist die App aufgebaut
+
+- **Heute:** der nächste Schritt aus dem letzten Gespräch mit Rückmeldung (geschafft, ein Stück, noch nicht), die Wahl des Anliegens (frei sprechen, anknüpfen, zur Ruhe kommen, Therapiesitzung vorbereiten) und eine freiwillige Angabe zum Befinden.
+- **Gespräch:** drei Phasen (Ankommen, Sprechen, Mitnehmen). Der Bot knüpft an das letzte Gespräch und den letzten Schritt an.
+- **Mitnehmen:** kurzes Fazit, ein kleiner nächster Schritt in den Worten der Person, was gutgetan hat, Themen für die Therapie. Die Person entscheidet, was gespeichert wird. Nach einer Krise gibt es keinen Schritt, sondern den Hinweis auf Hilfe.
+- **Mein Weg:** Verlauf der Gespräche als Weg, gegangene Schritte, Kraftquellen, Liste für die Therapie, Export als Textdatei.
+
+Die Texte des Bots dazu stehen in `agent/src/leitfaden.py` (Abschnitt „Der Weg nach vorne“, Begrüßung, Abschluss).
+
 ## Wo liegen welche Daten
 
 | Was | Wo | Wie lange |
 |---|---|---|
 | Ton und gesprochener Inhalt | Wird live verarbeitet (LiveKit und die drei Modell-Anbieter, EU-Endpunkte). LiveKit sichert für seinen Modell-Zugang zu, dass weder LiveKit noch die Anbieter Inhalte speichern oder zum Training nutzen. | Keine Speicherung |
 | Tonaufnahme, Transkript | Abgeschaltet (im Code und in den Projekteinstellungen) | Entfällt |
-| Notizen, Vorname, Notfallkontakt | Nur im Browser der Person | Bis sie sie löscht |
+| „Mein Weg“ (Fazits, nächste Schritte, Befinden, Kraftquellen, Therapiethemen), Vorname, Notfallkontakt | Nur im Browser der Person, je Konto getrennt. Zu Beginn eines Gesprächs gehen Vorname, Notfallkontakt, die letzten Fazits, der letzte Schritt und die Kraftquellen an den Bot, damit er anknüpfen kann. Dort werden sie nicht gespeichert. | Bis sie sie löscht („Mein Weg“ > Meinen Weg löschen oder Einstellungen > App zurücksetzen) |
 | E-Mail-Adresse und Passwort-Hash | Supabase, Frankfurt | Bis du das Konto löschst |
 
 Auch du als Betreiber siehst keine Gesprächsinhalte.
@@ -145,7 +154,8 @@ Auch du als Betreiber siehst keine Gesprächsinhalte.
 - **Keine Qualitätskontrolle im Betrieb.** Weil niemand mitliest, hängt die Sicherheit an den Tests vorab und an der Rückmeldung der Person.
 - **Krisenerkennung mit zwei Schichten:** feste Muster in `krise.py` und das Sprachmodell selbst. Beide können etwas übersehen. Ergänze Formulierungen in `krise.py` und in `tests/test_krise.py`, sobald dir welche auffallen.
 - **Verbindungsweg:** Im kostenlosen Tarif lässt sich der Weg der Sprachdaten nicht fest auf EU-Server festlegen (das gibt es erst ab dem Scale-Tarif). Verbindungen aus Deutschland laufen in der Regel über europäische Server, garantiert ist es nicht.
-- **Notizen im Browser** gehen verloren, wenn die Person die Browserdaten löscht oder das Gerät wechselt. Jeder mit Zugang zu diesem Browser-Profil kann sie lesen.
+- **„Mein Weg“ im Browser** geht verloren, wenn die Person die Browserdaten löscht oder das Gerät wechselt. Vorher lässt er sich unter „Mein Weg“ als Textdatei speichern. Jeder mit Zugang zu diesem Browser-Profil kann ihn lesen.
+- **Fortschritt ist keine Messung.** Die Zahlen unter „Mein Weg“ (Gespräche, gegangene Schritte, Kraftquellen) und das Befinden vor und nach dem Gespräch sind eigene Angaben der Person, kein klinisches Maß.
 - **Kein Minutenlimit pro Person.** Im kostenlosen Tarif begrenzt das Monatsguthaben den Verbrauch für alle zusammen.
 
 ## Bevor weitere Personen Zugang bekommen

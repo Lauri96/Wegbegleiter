@@ -1,31 +1,65 @@
-/* Wegbegleiter: ruhige, schlichte Oberfläche */
+/* Wegbegleiter: Gestaltung
+ *
+ * Richtung: ruhig, flach, nach vorne gerichtet. Ein Pfad mit Wegmarken zieht sich durch die App.
+ * Bezug zur Hybrid-App: dieselbe Schriftfamilie für die Oberfläche (Barlow), derselbe dunkle Grund
+ * und Mint-Akzent im dunklen Modus, schwebende Navigationsleiste auf dem Handy, ein Radius, zwei Schriftstärken.
+ * Eigenständig: helle Grundfläche als Standard und eine Serifenschrift (Fraunces) für die großen Sätze,
+ * weil hier gelesen und nachgedacht wird, nicht gemessen.
+ */
+
+@font-face {
+  font-family: "Barlow";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url("vendor/fonts/barlow-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow";
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  src: url("vendor/fonts/barlow-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Fraunces";
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  src: url("vendor/fonts/fraunces-latin-600-normal.woff2") format("woff2");
+}
+
+/* Farben werden nur hier festgelegt. Überall sonst stehen die Namen. */
 :root {
-  --grund: #f5f2ec;
-  --flaeche: #ffffff;
-  --text: #1e292d;
-  --leise: #5a676c;
-  --linie: #ddd8cd;
-  --akzent: #2c6a65;
-  --akzent-hell: #dcebe8;
-  --akzent-text: #ffffff;
-  --gefahr: #9b3a2e;
-  --radius: 14px;
-  --schatten: 0 1px 2px rgba(30, 41, 45, .06), 0 8px 24px rgba(30, 41, 45, .06);
+  --grund: #ffffff;        /* Seite, Flächen, Eingabefelder */
+  --text: #14161c;         /* Fließtext, Überschriften */
+  --leise: #56616c;        /* Nebentext */
+  --linie: #dde2e6;        /* Trennlinien */
+  --rand: #818b95;         /* Rahmen von Bedienelementen, mindestens 3:1 zum Grund */
+  --akzent: #0f6b5c;       /* Hauptknopf, gewählter Zustand, gegangene Schritte */
+  --auf-akzent: #ffffff;   /* Text auf Akzent */
+  --akzent-flaeche: #e7f3f0; /* Hintergrund eines gewählten Elements */
+  --gefahr: #b3372b;       /* nur als Textfarbe */
+  --radius: 12px;          /* ein Radius für Knöpfe, Felder, Rahmen */
+  --schatten-schwebend: 0 8px 24px rgb(20 22 28 / 0.14); /* nur für Schwebendes: Leiste, Dialog, Hinweis */
+  --dauer-rein: 200ms;
+  --dauer-raus: 140ms;
   color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --grund: #141b1d;
-    --flaeche: #1d2629;
-    --text: #e8ecec;
-    --leise: #a3b0b3;
-    --linie: #2f3b3f;
-    --akzent: #6fb8b0;
-    --akzent-hell: #24403d;
-    --akzent-text: #0f1719;
-    --gefahr: #e08a7c;
-    --schatten: none;
+    /* Grund und Akzent aus der Hybrid-App */
+    --grund: #090b0f;
+    --text: #ffffff;
+    --leise: #a9b5c0;
+    --linie: #2a3038;
+    --rand: #66717c;
+    --akzent: #8ff0d0;
+    --auf-akzent: #14161c;
+    --akzent-flaeche: #12302a;
+    --gefahr: #ffb4ab;
+    --schatten-schwebend: 0 8px 24px rgb(0 0 0 / 0.5);
   }
 }
 
@@ -37,78 +71,147 @@ body {
   margin: 0;
   background: var(--grund);
   color: var(--text);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: "Barlow", sans-serif;
+  font-weight: 400;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
 
 [hidden] { display: none !important; }
 
-.seite {
+.unsichtbar {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------ Grundgerüst */
+.app {
   min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  max-width: 640px;
+  max-width: 720px;
   margin: 0 auto;
-  padding: 0 20px;
+  padding: 0 24px;
 }
 
-/* Kopf */
 .kopf {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 22px 0 10px;
+  gap: 16px;
+  min-height: 72px;
+  border-bottom: 1px solid var(--linie);
 }
+
 .marke {
-  margin: 0;
-  font-size: 1.05rem;
+  font-family: "Fraunces", serif;
   font-weight: 600;
-  letter-spacing: .01em;
-}
-.kopf-aktionen { display: flex; gap: 6px; }
-
-main { flex: 1; padding: 16px 0 28px; }
-
-h2 { margin: 0 0 8px; font-size: 1.3rem; line-height: 1.3; }
-p { margin: 0 0 14px; }
-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: .9em;
-  background: var(--akzent-hell);
-  padding: 1px 6px;
-  border-radius: 6px;
+  font-size: 1.2rem;
 }
 
-.leise { color: var(--leise); }
-.klein { font-size: .88rem; }
+main { flex: 1; padding: 40px 0 48px; }
+
+.schmal { max-width: 520px; }
 .mittig { text-align: center; }
 
-/* Karten */
-.karte {
-  background: var(--flaeche);
-  border: 1px solid var(--linie);
-  border-radius: var(--radius);
-  padding: 24px;
-  box-shadow: var(--schatten);
+.fuss {
+  border-top: 1px solid var(--linie);
+  padding: 16px 0 24px;
+  font-size: 0.88rem;
+  color: var(--leise);
+}
+.fuss p { margin: 0; }
+
+/* ------------------------------------------------------------ Schrift */
+h1 {
+  font-family: "Fraunces", serif;
+  font-weight: 600;
+  font-size: 2.1rem;
+  line-height: 1.15;
+  margin: 0 0 12px;
+}
+h2 { font-size: 1.18rem; font-weight: 600; line-height: 1.3; margin: 0 0 12px; }
+p { margin: 0 0 16px; }
+strong { font-weight: 600; }
+small { font-size: 0.88rem; }
+
+.lead { font-size: 1.15rem; margin-bottom: 8px; }
+.leise { color: var(--leise); }
+.klein { font-size: 0.88rem; }
+
+/* Der Schritt in den Worten der Person: groß und in der Leseschrift */
+.zitat {
+  font-family: "Fraunces", serif;
+  font-weight: 600;
+  font-size: 1.5rem;
+  line-height: 1.25;
+  margin-bottom: 8px;
 }
 
-/* Formulare */
-label { display: block; font-weight: 600; font-size: .95rem; margin: 16px 0 6px; }
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+a { color: var(--akzent); text-underline-offset: 3px; }
+.fuss a { font-weight: 600; white-space: nowrap; }
+
+/* Abschnitte werden durch Linie und Abstand getrennt, nicht durch Kästen. */
+.block { border-top: 1px solid var(--linie); padding-top: 28px; margin-top: 32px; }
+
+/* ------------------------------------------------------------ Navigation */
+.tabs { display: flex; gap: 4px; }
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  font-size: 0.95rem;
+  color: var(--leise);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: color var(--dauer-raus) ease-in;
+}
+.tab:hover { color: var(--text); }
+/* Gewählter Reiter: Akzentlinie plus fettere Schrift, nie Farbe allein */
+.tab[aria-current="page"] { color: var(--text); font-weight: 600; border-bottom-color: var(--akzent); }
+
+.icon {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+/* ------------------------------------------------------------ Formulare */
+label { display: block; font-weight: 600; font-size: 0.95rem; margin: 20px 0 8px; }
+h2 > label { font-size: inherit; margin: 0; }
+
 input[type="text"], input[type="email"], input[type="password"] {
   width: 100%;
   font: inherit;
   color: inherit;
   background: var(--grund);
-  border: 1px solid var(--linie);
-  border-radius: 10px;
-  padding: 11px 13px;
+  border: 1px solid var(--leise);
+  border-radius: var(--radius);
+  padding: 12px 14px;
 }
-input:focus-visible, button:focus-visible, summary:focus-visible, a:focus-visible {
-  outline: 3px solid var(--akzent);
-  outline-offset: 2px;
-}
+input::placeholder { color: var(--leise); opacity: 1; }
+
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 
 .haken {
   display: grid;
@@ -116,161 +219,325 @@ input:focus-visible, button:focus-visible, summary:focus-visible, a:focus-visibl
   gap: 12px;
   align-items: start;
   font-weight: 400;
-  margin: 14px 0;
+  margin: 16px 0;
 }
 .haken input { width: 20px; height: 20px; margin-top: 3px; accent-color: var(--akzent); }
 
-/* Knöpfe */
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+legend { padding: 0; font-weight: 600; margin-bottom: 12px; }
+legend .leise { font-weight: 400; }
+
+/* Auswahl des Anliegens: große, klar anklickbare Zeilen */
+.auswahl { display: grid; gap: 8px; }
+.option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: start;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--rand);
+  border-radius: var(--radius);
+  font-weight: 400;
+  cursor: pointer;
+  transition: border-color var(--dauer-raus) ease-in, background-color var(--dauer-raus) ease-in;
+}
+.option:hover { border-color: var(--text); }
+.option input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--akzent); }
+.option strong, .option small { display: block; }
+.option small { color: var(--leise); }
+.option:has(input:checked) { border-color: var(--akzent); background: var(--akzent-flaeche); }
+.option:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* Befinden */
+.skala { margin-top: 28px; }
+.skala-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; }
+.stufe, .chip {
+  font: inherit;
+  font-size: 0.95rem;
+  color: var(--text);
+  background: var(--grund);
+  border: 1px solid var(--rand);
+  border-radius: var(--radius);
+  padding: 9px 14px;
+  cursor: pointer;
+  transition: border-color var(--dauer-raus) ease-in, background-color var(--dauer-raus) ease-in;
+}
+.stufe:hover, button.chip:hover { border-color: var(--text); }
+.stufe[aria-pressed="true"], .chip[aria-pressed="true"] {
+  border-color: var(--akzent);
+  background: var(--akzent-flaeche);
+  font-weight: 600;
+}
+
+.hinweis-krise {
+  border-left: 2px solid var(--text);
+  padding: 4px 0 4px 14px;
+  margin: 16px 0 0;
+}
+
+/* ------------------------------------------------------------ Knöpfe */
 .knopf {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-height: 46px;
   font: inherit;
   font-weight: 600;
-  color: var(--akzent-text);
+  color: var(--auf-akzent);
   background: var(--akzent);
   border: 1px solid var(--akzent);
-  border-radius: 999px;
-  padding: 11px 22px;
-  margin-top: 18px;
+  border-radius: var(--radius);
+  padding: 10px 20px;
+  margin-top: 24px;
   cursor: pointer;
-  transition: filter .15s ease, transform .05s ease;
+  transition: opacity var(--dauer-raus) ease-in;
 }
-.knopf:hover { filter: brightness(1.07); }
-.knopf:active { transform: translateY(1px); }
-.knopf:disabled { opacity: .55; cursor: default; filter: none; }
-.knopf.gross { font-size: 1.08rem; padding: 14px 30px; }
-.knopf.zweitrangig { color: var(--akzent); background: transparent; }
-.knopf.zweitrangig[aria-pressed="true"] { background: var(--akzent-hell); }
+.knopf:hover { opacity: 0.88; }
+.knopf:disabled { opacity: 0.5; cursor: default; }
+.knopf.gross { min-height: 54px; font-size: 1.08rem; padding: 12px 28px; }
+.knopf.zweitrangig { color: var(--text); background: transparent; border-color: var(--leise); }
+.knopf.zweitrangig:hover { opacity: 1; border-color: var(--text); }
+.knopf.zweitrangig[aria-pressed="true"] { background: var(--akzent-flaeche); border-color: var(--akzent); }
+.knopf.zweitrangig.gefahr { color: var(--gefahr); }
 
 .knopf-text {
   font: inherit;
-  font-size: .92rem;
-  color: var(--leise);
+  color: var(--text);
   background: none;
-  border: none;
-  border-radius: 8px;
-  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  padding: 8px 0; /* bündig mit dem Text darüber */
+  text-decoration: underline;
+  text-underline-offset: 3px;
   cursor: pointer;
 }
-.knopf-text:hover { color: var(--text); background: var(--akzent-hell); }
+.knopf-text:hover { text-decoration-thickness: 2px; }
 .knopf-text.gefahr { color: var(--gefahr); }
+.knopf-text.link { color: var(--akzent); font-weight: 600; padding-left: 0; }
 
-.reihe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 6px; }
-.reihe .knopf { margin-top: 8px; }
-.reihe.ende { justify-content: flex-end; }
+.reihe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.reihe .knopf { margin-top: 12px; }
+.reihe .knopf-text { margin-top: 12px; }
+.reihe.mitte { justify-content: center; }
+.reihe.ende { justify-content: space-between; margin-top: 12px; }
+.reihe.abschluss { margin-top: 20px; }
 
-.meldung { margin: 14px 0 0; font-size: .95rem; }
-.meldung.fehler { color: var(--gefahr); }
+.meldung { margin: 16px 0 0; }
+.meldung.fehler { color: var(--gefahr); font-weight: 600; }
+.rueckmeldung { margin: 16px 0 0; font-weight: 600; }
 
-/* Bühne mit Kreis */
-.buehne {
+/* ------------------------------------------------------------ Ablauf */
+.ablauf { margin: 0; padding-left: 1.3em; }
+.ablauf li { margin-bottom: 8px; padding-left: 4px; }
+
+/* Drei Phasen eines Gesprächs: Ankommen, Sprechen, Mitnehmen */
+.phasen {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: 26px 0 30px;
+  justify-content: center;
+  gap: 8px 28px;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 32px;
+  font-size: 0.95rem;
+  color: var(--leise);
 }
+#ansicht-mitnehmen .phasen { justify-content: flex-start; }
+.phasen li { padding-bottom: 6px; border-bottom: 2px solid var(--linie); }
+.phasen li.erledigt { border-bottom-color: var(--akzent); }
+.phasen li[aria-current="step"] { color: var(--text); font-weight: 600; border-bottom-color: var(--text); }
 
+/* ------------------------------------------------------------ Gespräch */
 .kreis {
   position: relative;
-  width: 168px;
-  height: 168px;
+  width: 160px;
+  height: 160px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, var(--akzent-hell), var(--akzent) 78%);
-  box-shadow: 0 10px 40px rgba(44, 106, 101, .28);
-  margin-bottom: 26px;
-  transition: opacity .4s ease, transform .4s ease;
+  background: var(--akzent);
+  margin: 32px auto 28px;
+  transition: opacity var(--dauer-rein) ease-out;
 }
 .kreis-ring {
   position: absolute;
-  inset: -10px;
+  inset: -12px;
   border-radius: 50%;
   border: 2px solid var(--akzent);
   opacity: 0;
 }
-.kreis[data-zustand="ruhe"] { opacity: .55; transform: scale(.94); }
-.kreis[data-zustand="verbinden"] { animation: pulsieren 1.6s ease-in-out infinite; }
-.kreis[data-zustand="zuhoeren"] { animation: atmen 4.5s ease-in-out infinite; }
-.kreis[data-zustand="nachdenken"] { animation: pulsieren 1.4s ease-in-out infinite; }
+/* Bewegung zeigt nur den Zustand des laufenden Gesprächs. */
+.kreis[data-zustand="ruhe"] { opacity: 0.35; }
+.kreis[data-zustand="verbinden"], .kreis[data-zustand="nachdenken"] { animation: warten 1.6s ease-in-out infinite; }
+.kreis[data-zustand="zuhoeren"] .kreis-ring { opacity: 0.5; }
 .kreis[data-zustand="sprechen"] .kreis-ring { animation: welle 1.8s ease-out infinite; }
 
-@keyframes atmen { 0%, 100% { transform: scale(.96); } 50% { transform: scale(1.04); } }
-@keyframes pulsieren { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
-@keyframes welle { 0% { opacity: .55; transform: scale(.94); } 100% { opacity: 0; transform: scale(1.22); } }
+@keyframes warten { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
+@keyframes welle { 0% { opacity: 0.6; transform: scale(0.94); } 100% { opacity: 0; transform: scale(1.2); } }
 
-@media (prefers-reduced-motion: reduce) {
-  .kreis, .kreis-ring { animation: none !important; transition: none; }
-  .kreis[data-zustand="sprechen"] .kreis-ring { opacity: .5; }
-}
+.zustand { font-size: 1.2rem; margin: 0 0 4px; min-height: 1.6em; }
+.dauer { font-variant-numeric: tabular-nums; margin: 0 0 8px; }
 
-.zustand { font-size: 1.18rem; margin: 0 0 4px; min-height: 1.6em; }
-.dauer { font-variant-numeric: tabular-nums; margin: 0; }
-.aktionen { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin-bottom: 14px; }
-
-/* Fazit nach dem Gespräch */
-.fazit { margin-bottom: 18px; border-color: var(--akzent); }
-.fazit-text { font-size: 1.05rem; white-space: pre-wrap; margin-bottom: 10px; }
-.fazit-krise {
-  background: var(--akzent-hell);
-  border-radius: 10px;
-  padding: 12px 14px;
-  margin-top: 12px;
-}
-.fazit .knopf { margin-top: 6px; }
-.knopf.zweitrangig.gefahr { color: var(--gefahr); border-color: var(--gefahr); }
-
-/* Notizen */
-.karte.notizen { padding: 0; }
-.notizen > summary, .einklappbar > summary {
-  cursor: pointer;
-  font-weight: 600;
-  padding: 16px 22px;
-  border-radius: var(--radius);
-  list-style-position: inside;
-}
-.notizen > :not(summary) { margin-left: 22px; margin-right: 22px; }
-.notizen > .reihe { margin-bottom: 20px; }
-.zaehler { color: var(--leise); font-weight: 400; }
-
-.notiz-liste { list-style: none; padding: 0; margin: 6px 22px 10px; }
-.notiz-liste li {
+/* ------------------------------------------------------------ Mein Weg */
+.kennzahlen {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 28px 0 8px;
   border-top: 1px solid var(--linie);
-  padding: 14px 0;
+  border-bottom: 1px solid var(--linie);
 }
-.notiz-kopf { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-.notiz-datum { font-size: .85rem; color: var(--leise); }
-.notiz-text { margin: 4px 0 0; white-space: pre-wrap; }
+.kennzahlen div { padding: 20px 16px 18px 0; }
+.kennzahlen div + div { padding-left: 16px; border-left: 1px solid var(--linie); }
+.kennzahlen dd {
+  margin: 0;
+  font-family: "Fraunces", serif;
+  font-weight: 600;
+  font-size: 2.1rem;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.kennzahlen dt { color: var(--leise); font-size: 0.92rem; }
 
-.einklappbar { margin-top: 14px; border-top: 1px solid var(--linie); }
-.einklappbar > summary { padding: 14px 0 4px; }
+/* Der Pfad: eine durchgehende Linie mit Wegmarken. Oben steht, was als Nächstes kommt. */
+.pfad { list-style: none; margin: 36px 0 0; padding: 0; }
+.pfad li { position: relative; padding: 0 0 32px 36px; }
+.pfad li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--text);
+  background: var(--grund);
+  z-index: 1;
+}
+.pfad li::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  bottom: -6px;
+  width: 2px;
+  background: var(--linie);
+}
+.pfad li:last-child { padding-bottom: 0; }
+.pfad li:last-child::after { display: none; }
+.pfad li.naechstes::before { border-style: dashed; }
+.pfad li.gegangen::before { background: var(--akzent); border-color: var(--akzent); }
 
-/* Dialog */
+.pfad h3 { font-size: 1rem; font-weight: 600; margin: 0 0 4px; }
+.pfad p { margin: 0 0 8px; }
+.pfad .zitat { font-size: 1.25rem; }
+.pfad .marke-status { font-weight: 600; }
+.pfad .knopf-text { padding-left: 0; }
+
+/* Kraftquellen und Auswahl beim Mitnehmen */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0 0 12px; padding: 0; }
+li.chip { display: inline-flex; align-items: center; gap: 4px; cursor: default; padding-right: 6px; }
+.chip-weg {
+  font: inherit;
+  line-height: 1;
+  color: var(--leise);
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+  padding: 6px 8px;
+  cursor: pointer;
+}
+.chip-weg:hover { color: var(--text); }
+
+.themen { list-style: none; margin: 0 0 12px; padding: 0; }
+.themen li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--linie);
+}
+.themen input { width: 20px; height: 20px; accent-color: var(--akzent); }
+.themen label { margin: 0; font-weight: 400; font-size: 1rem; }
+.themen li.besprochen label { color: var(--leise); text-decoration: line-through; }
+
+.zeile-neu { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; margin-top: 12px; }
+.zeile-neu .knopf { margin-top: 0; }
+
+/* ------------------------------------------------------------ Dialog, Hinweis */
 dialog {
   width: min(92vw, 480px);
   color: var(--text);
-  background: var(--flaeche);
+  background: var(--grund);
   border: 1px solid var(--linie);
   border-radius: var(--radius);
-  padding: 26px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, .25);
+  padding: 28px;
+  box-shadow: var(--schatten-schwebend);
 }
-dialog::backdrop { background: rgba(20, 27, 29, .5); }
+dialog::backdrop { background: rgb(9 11 15 / 0.55); }
 
-/* Fuß */
-.fuss {
-  border-top: 1px solid var(--linie);
-  padding: 16px 0 22px;
-  font-size: .9rem;
-  color: var(--leise);
-  text-align: center;
+.einklappbar { margin-top: 16px; border-top: 1px solid var(--linie); }
+.einklappbar > summary { cursor: pointer; font-weight: 600; padding: 14px 0 4px; }
+.einklappbar .knopf { margin-top: 8px; }
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 24px);
+  transform: translateX(-50%);
+  max-width: min(92vw, 440px);
+  color: var(--grund);
+  background: var(--text);
+  border-radius: var(--radius);
+  padding: 12px 18px;
+  font-weight: 600;
+  box-shadow: var(--schatten-schwebend);
+  z-index: 3;
 }
-.fuss p { margin: 0; }
-a { color: var(--akzent); text-underline-offset: 3px; }
-.fuss a { font-weight: 600; white-space: nowrap; }
 
-@media (max-width: 480px) {
+/* ------------------------------------------------------------ Handy */
+@media (max-width: 640px) {
   html { font-size: 16px; }
-  .karte { padding: 20px; }
-  .kreis { width: 140px; height: 140px; }
+  .app { padding: 0 20px; }
+  .kopf { min-height: 60px; }
+  main { padding: 28px 0 40px; }
+  h1 { font-size: 1.8rem; }
+
+  /* Schwebende Leiste unten, wie in der Hybrid-App */
+  .tabs {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(env(safe-area-inset-bottom) + 10px);
+    z-index: 2;
+    justify-content: space-around;
+    background: var(--grund);
+    border: 1px solid var(--linie);
+    border-radius: var(--radius);
+    box-shadow: var(--schatten-schwebend);
+    padding: 4px;
+  }
+  .tab {
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 0.78rem;
+    padding: 8px 4px 6px;
+    border-bottom: 0;
+    border-top: 2px solid transparent;
+  }
+  .tab[aria-current="page"] { border-top-color: var(--akzent); }
+  /* Platz für die Leiste, solange sie zu sehen ist */
+  .app:has(.tabs:not([hidden])) .fuss { padding-bottom: calc(env(safe-area-inset-bottom) + 92px); }
+  .toast { bottom: calc(env(safe-area-inset-bottom) + 92px); }
+
+  .kennzahlen dd { font-size: 1.7rem; }
+  .kennzahlen div { padding-right: 8px; }
+  .kennzahlen div + div { padding-left: 12px; }
+  .zeile-neu { grid-template-columns: 1fr; }
+  .phasen { gap: 8px 18px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition-duration: 0.01ms !important; }
+  .kreis, .kreis-ring { animation: none !important; }
+  .kreis[data-zustand="sprechen"] .kreis-ring { opacity: 0.5; }
 }

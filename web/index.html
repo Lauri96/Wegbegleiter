@@ -2,42 +2,56 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
-  <!-- Nur eigene Skripte, keine fremden Quellen, keine Inline-Skripte. -->
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#090b0f" media="(prefers-color-scheme: dark)">
+  <!-- Nur eigene Skripte, Schriften und Stile. Keine fremden Quellen, keine Inline-Skripte. -->
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: mediastream:; connect-src 'self' https: wss:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'">
+        content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self' blob: mediastream:; connect-src 'self' https: wss:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'">
   <title>Wegbegleiter</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%232c6a65'/%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="seite">
+  <div class="app">
     <header class="kopf">
-      <h1 class="marke">Wegbegleiter</h1>
-      <nav class="kopf-aktionen" id="kopf-aktionen" hidden>
-        <button type="button" class="knopf-text" id="knopf-einstellungen">Einstellungen</button>
-        <button type="button" class="knopf-text" id="knopf-abmelden">Abmelden</button>
+      <span class="marke">Wegbegleiter</span>
+      <nav class="tabs" id="tabs" aria-label="Hauptnavigation" hidden>
+        <button type="button" class="tab" data-ziel="heute">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
+          <span>Heute</span>
+        </button>
+        <button type="button" class="tab" data-ziel="weg">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7"/></svg>
+          <span>Mein Weg</span>
+        </button>
+        <button type="button" class="tab" id="knopf-einstellungen">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h10M18 18h2"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg>
+          <span>Einstellungen</span>
+        </button>
       </nav>
     </header>
 
     <main>
       <!-- Laden -->
-      <section id="ansicht-laden" class="karte mittig">
+      <section id="ansicht-laden" class="schmal">
         <p class="leise">Einen Moment …</p>
       </section>
 
       <!-- Einrichtung fehlt -->
-      <section id="ansicht-einrichtung" class="karte" hidden>
-        <h2>Noch nicht eingerichtet</h2>
+      <section id="ansicht-einrichtung" class="schmal" hidden>
+        <h1>Noch nicht eingerichtet</h1>
         <p>In der Datei <code>config.js</code> fehlen die Adresse und der öffentliche Schlüssel deines Supabase-Projekts. Die Schritte stehen in der <code>ANLEITUNG.md</code>.</p>
       </section>
 
       <!-- Anmelden -->
-      <section id="ansicht-anmelden" class="karte" hidden>
-        <h2>Anmelden</h2>
-        <p class="leise">Der Zugang ist nur mit einer persönlichen Einladung möglich.</p>
+      <section id="ansicht-anmelden" class="schmal" hidden>
+        <h1>Schön, dass du da bist</h1>
+        <p class="lead">Melde dich an, um auf deinem Weg weiterzugehen. Der Zugang ist nur mit persönlicher Einladung möglich.</p>
         <form id="formular-anmelden" novalidate>
           <label for="feld-email">E-Mail-Adresse</label>
           <input id="feld-email" type="email" autocomplete="username" required>
@@ -49,9 +63,9 @@
       </section>
 
       <!-- Einwilligung beim ersten Start -->
-      <section id="ansicht-einwilligung" class="karte" hidden>
-        <h2>Bevor es losgeht</h2>
-        <p>Wegbegleiter ist eine KI, mit der du sprechen kannst. Bitte lies das kurz durch.</p>
+      <section id="ansicht-einwilligung" class="schmal" hidden>
+        <h1>Bevor es losgeht</h1>
+        <p class="lead">Wegbegleiter ist eine KI, mit der du sprechen kannst. Bitte lies das kurz durch.</p>
         <form id="formular-einwilligung">
           <label class="haken">
             <input type="checkbox" required>
@@ -63,7 +77,7 @@
           </label>
           <label class="haken">
             <input type="checkbox" required>
-            <span><strong>So werden meine Daten verarbeitet.</strong> Was ich sage, wird zur Spracherkennung, für die Antwort und für die Sprachausgabe an externe Dienste übertragen. Die Verarbeitung ist auf Rechenzentren in der EU eingestellt, und die Anbieter speichern die Inhalte nach eigenen Angaben nicht. Es gibt keine Tonaufnahme und kein Protokoll. Kurze Notizen zum Gespräch liegen nur in diesem Browser auf diesem Gerät. Ich willige in diese Verarbeitung ein, auch soweit es um meine Gesundheit geht. Ich kann das jederzeit beenden, indem ich meine Notizen lösche und die App nicht mehr nutze.</span>
+            <span><strong>So werden meine Daten verarbeitet.</strong> Was ich sage, wird zur Spracherkennung, für die Antwort und für die Sprachausgabe an externe Dienste übertragen. Die Verarbeitung ist auf Rechenzentren in der EU eingestellt, und die Anbieter speichern die Inhalte nach eigenen Angaben nicht. Es gibt keine Tonaufnahme und kein Protokoll. Mein Weg (Fazits, Schritte, Befinden, Notizen) liegt nur in diesem Browser auf diesem Gerät. Ich willige in diese Verarbeitung ein, auch soweit es um meine Gesundheit geht. Ich kann das jederzeit beenden, indem ich meine Daten lösche und die App nicht mehr nutze.</span>
           </label>
           <label class="haken">
             <input type="checkbox" required>
@@ -73,43 +87,183 @@
         </form>
       </section>
 
-      <!-- Hauptansicht -->
-      <section id="ansicht-start" hidden>
-        <div class="buehne">
-          <div class="kreis" id="kreis" data-zustand="ruhe" aria-hidden="true">
-            <span class="kreis-ring"></span>
-          </div>
-          <p class="zustand" id="zustand" role="status" aria-live="polite">Bereit, wenn du es bist.</p>
-          <p class="dauer leise" id="dauer" hidden>00:00</p>
+      <!-- Heute -->
+      <section id="ansicht-heute" hidden>
+        <h1 id="gruss">Guten Tag</h1>
+        <p class="lead" id="gruss-zeile">Wo möchtest du heute weitergehen?</p>
 
-          <div class="aktionen">
-            <button type="button" class="knopf gross" id="knopf-beginnen">Gespräch beginnen</button>
-            <button type="button" class="knopf zweitrangig" id="knopf-abbrechen" hidden>Abbrechen</button>
-            <button type="button" class="knopf zweitrangig" id="knopf-stumm" aria-pressed="false" hidden>Mikrofon stumm</button>
-            <button type="button" class="knopf gross" id="knopf-beenden" hidden>Gespräch beenden</button>
+        <!-- Erster Besuch: so läuft ein Gespräch ab -->
+        <div class="block" id="block-ablauf" hidden>
+          <h2>So läuft ein Gespräch ab</h2>
+          <ol class="ablauf">
+            <li><strong>Ankommen.</strong> Du wählst, worum es heute gehen soll.</li>
+            <li><strong>Sprechen.</strong> Der Wegbegleiter hört zu und fragt nach. Du bestimmst das Tempo.</li>
+            <li><strong>Mitnehmen.</strong> Am Ende stehen ein kurzes Fazit und, wenn du magst, ein kleiner nächster Schritt.</li>
+          </ol>
+        </div>
+
+        <!-- Der Schritt aus dem letzten Gespräch -->
+        <div class="block" id="block-schritt" hidden>
+          <h2 id="schritt-titel">Dein nächster Schritt</h2>
+          <p class="zitat" id="schritt-text"></p>
+          <p class="leise klein" id="schritt-meta"></p>
+          <div class="reihe" id="schritt-knoepfe">
+            <button type="button" class="knopf zweitrangig" data-status="erledigt">Geschafft</button>
+            <button type="button" class="knopf zweitrangig" data-status="teilweise">Ein Stück geschafft</button>
+            <button type="button" class="knopf zweitrangig" data-status="nicht">Noch nicht</button>
+            <button type="button" class="knopf-text" data-status="losgelassen">Passt nicht mehr</button>
           </div>
+          <p class="rueckmeldung" id="schritt-rueckmeldung" role="status" hidden></p>
+        </div>
+
+        <!-- Gespräch beginnen -->
+        <div class="block">
+          <h2>Worum soll es heute gehen?</h2>
+          <fieldset class="auswahl" id="auswahl-anliegen">
+            <legend class="unsichtbar">Anliegen für das Gespräch</legend>
+            <label class="option"><input type="radio" name="anliegen" value="frei" checked><span><strong>Was mich gerade beschäftigt</strong><small>Frei sprechen, ohne Plan.</small></span></label>
+            <label class="option" id="option-anknuepfen"><input type="radio" name="anliegen" value="anknuepfen"><span><strong>Da weitermachen, wo wir waren</strong><small>Der Wegbegleiter knüpft an dein letztes Gespräch an.</small></span></label>
+            <label class="option"><input type="radio" name="anliegen" value="ruhe"><span><strong>Erst einmal zur Ruhe kommen</strong><small>Eine kurze Übung zum Ankommen, dann sehen wir weiter.</small></span></label>
+            <label class="option"><input type="radio" name="anliegen" value="therapie"><span><strong>Meine Therapiesitzung vorbereiten</strong><small>Sortieren, was du dort ansprechen möchtest.</small></span></label>
+          </fieldset>
+
+          <fieldset class="skala" id="skala-vorher" hidden>
+            <legend>Wie geht es dir gerade? <span class="leise">(freiwillig)</span></legend>
+            <div class="skala-knoepfe" data-skala="vorher">
+              <button type="button" class="stufe" data-wert="1" aria-pressed="false">Sehr schlecht</button>
+              <button type="button" class="stufe" data-wert="2" aria-pressed="false">Schlecht</button>
+              <button type="button" class="stufe" data-wert="3" aria-pressed="false">Geht so</button>
+              <button type="button" class="stufe" data-wert="4" aria-pressed="false">Gut</button>
+              <button type="button" class="stufe" data-wert="5" aria-pressed="false">Sehr gut</button>
+            </div>
+            <p class="hinweis-krise" id="hinweis-sehr-schlecht" role="status" hidden>Wenn es gerade sehr schlimm ist: Notruf <a href="tel:112">112</a> oder TelefonSeelsorge <a href="tel:08001110111">0800 111 0 111</a>. Der Wegbegleiter fragt gleich als Erstes nach.</p>
+          </fieldset>
+
+          <button type="button" class="knopf gross" id="knopf-beginnen">Gespräch beginnen</button>
           <p class="meldung fehler" id="meldung-start" role="alert" hidden></p>
-          <p class="leise klein" id="hinweis-ki">Du sprichst mit einer KI, nicht mit einem Menschen.</p>
+          <p class="leise klein">Du sprichst mit einer KI, nicht mit einem Menschen.</p>
         </div>
 
-        <div class="karte fazit" id="bereich-fazit" hidden>
-          <h2>Fazit dieses Gesprächs</h2>
-          <p class="fazit-text" id="fazit-text" role="status"></p>
-          <p class="leise klein" id="fazit-hinweis"></p>
-          <p class="fazit-krise" id="fazit-krise" hidden><strong>Wenn es dir weiter sehr schlecht geht:</strong> Notruf <a href="tel:112">112</a> · TelefonSeelsorge <a href="tel:08001110111">0800 111 0 111</a>. Sprich bitte auch mit deiner Therapeutin oder deinem Therapeuten darüber.</p>
-          <button type="button" class="knopf zweitrangig" id="knopf-fazit-schliessen">Schließen</button>
+        <!-- Letztes Gespräch -->
+        <div class="block" id="block-letztes" hidden>
+          <h2>Dein letztes Gespräch</h2>
+          <p class="leise klein" id="letztes-datum"></p>
+          <p id="letztes-fazit"></p>
+          <button type="button" class="knopf-text link" data-ziel="weg">Meinen ganzen Weg ansehen</button>
+        </div>
+      </section>
+
+      <!-- Gespräch -->
+      <section id="ansicht-gespraech" class="mittig" hidden>
+        <ol class="phasen" aria-label="Ablauf des Gesprächs">
+          <li class="erledigt">Ankommen</li>
+          <li aria-current="step">Sprechen</li>
+          <li>Mitnehmen</li>
+        </ol>
+        <p class="leise" id="gespraech-anliegen"></p>
+        <div class="kreis" id="kreis" data-zustand="ruhe" aria-hidden="true"><span class="kreis-ring"></span></div>
+        <p class="zustand" id="zustand" role="status" aria-live="polite"></p>
+        <p class="dauer leise" id="dauer" hidden>00:00</p>
+        <div class="reihe mitte">
+          <button type="button" class="knopf zweitrangig" id="knopf-abbrechen" hidden>Abbrechen</button>
+          <button type="button" class="knopf zweitrangig" id="knopf-stumm" aria-pressed="false" hidden>Mikrofon stumm</button>
+          <button type="button" class="knopf" id="knopf-beenden" hidden>Gespräch beenden</button>
+        </div>
+        <p class="leise klein">Du sprichst mit einer KI, nicht mit einem Menschen.</p>
+      </section>
+
+      <!-- Mitnehmen -->
+      <section id="ansicht-mitnehmen" hidden>
+        <ol class="phasen" aria-label="Ablauf des Gesprächs">
+          <li class="erledigt">Ankommen</li>
+          <li class="erledigt">Sprechen</li>
+          <li aria-current="step">Mitnehmen</li>
+        </ol>
+        <h1>Das nimmst du mit</h1>
+        <p class="lead" id="mitnehmen-fazit"></p>
+        <p class="hinweis-krise" id="mitnehmen-krise" hidden><strong>Wenn es dir weiter sehr schlecht geht:</strong> Notruf <a href="tel:112">112</a> oder TelefonSeelsorge <a href="tel:08001110111">0800 111 0 111</a>. Sprich bitte auch mit deiner Therapeutin oder deinem Therapeuten darüber.</p>
+
+        <form id="formular-mitnehmen" novalidate>
+          <div class="block" id="mitnehmen-schritt-block">
+            <h2><label for="feld-schritt">Dein nächster kleiner Schritt</label></h2>
+            <input id="feld-schritt" type="text" maxlength="160" placeholder="Zum Beispiel: Ich gehe morgen zehn Minuten raus">
+            <p class="leise klein">Klein und machbar. Du kannst ihn ändern oder das Feld leer lassen.</p>
+          </div>
+
+          <div class="block" id="mitnehmen-gutgetan-block" hidden>
+            <h2>Das tut dir gut</h2>
+            <div class="chips" id="mitnehmen-gutgetan"></div>
+            <p class="leise klein">Ausgewähltes kommt zu deinen Kraftquellen.</p>
+          </div>
+
+          <div class="block" id="mitnehmen-therapie-block" hidden>
+            <h2>Für deine Therapie</h2>
+            <div class="chips" id="mitnehmen-therapie"></div>
+            <p class="leise klein">Ausgewähltes kommt auf deine Liste für die nächste Sitzung.</p>
+          </div>
+
+          <fieldset class="skala" id="skala-nachher" hidden>
+            <legend>Wie geht es dir jetzt? <span class="leise">(freiwillig)</span></legend>
+            <div class="skala-knoepfe" data-skala="nachher">
+              <button type="button" class="stufe" data-wert="1" aria-pressed="false">Sehr schlecht</button>
+              <button type="button" class="stufe" data-wert="2" aria-pressed="false">Schlecht</button>
+              <button type="button" class="stufe" data-wert="3" aria-pressed="false">Geht so</button>
+              <button type="button" class="stufe" data-wert="4" aria-pressed="false">Gut</button>
+              <button type="button" class="stufe" data-wert="5" aria-pressed="false">Sehr gut</button>
+            </div>
+          </fieldset>
+
+          <div class="reihe abschluss">
+            <button type="submit" class="knopf gross" id="knopf-mitnehmen-speichern">Auf meinen Weg legen</button>
+            <button type="button" class="knopf-text" id="knopf-mitnehmen-verwerfen">Nicht speichern</button>
+          </div>
+          <p class="leise klein" id="mitnehmen-hinweis"></p>
+        </form>
+      </section>
+
+      <!-- Mein Weg -->
+      <section id="ansicht-weg" hidden>
+        <h1>Mein Weg</h1>
+        <p class="lead" id="weg-zeile"></p>
+
+        <dl class="kennzahlen" id="kennzahlen">
+          <div><dd id="zahl-gespraeche">0</dd><dt>Gespräche</dt></div>
+          <div><dd id="zahl-schritte">0</dd><dt>Schritte gegangen</dt></div>
+          <div><dd id="zahl-kraftquellen">0</dd><dt>Kraftquellen</dt></div>
+        </dl>
+
+        <ol class="pfad" id="pfad"></ol>
+
+        <div class="block">
+          <h2>Was dir guttut</h2>
+          <ul class="chips" id="liste-kraftquellen"></ul>
+          <p class="leise" id="kraftquellen-leer">Noch nichts gesammelt. Nach einem Gespräch kannst du festhalten, was dir gutgetan hat.</p>
+          <form class="zeile-neu" id="formular-kraftquelle">
+            <label class="unsichtbar" for="feld-kraftquelle">Neue Kraftquelle</label>
+            <input id="feld-kraftquelle" type="text" maxlength="80" placeholder="Etwas ergänzen, das dir guttut">
+            <button type="submit" class="knopf zweitrangig">Hinzufügen</button>
+          </form>
         </div>
 
-        <details class="karte notizen" id="bereich-notizen">
-          <summary>Meine Notizen <span class="zaehler" id="notizen-anzahl"></span></summary>
-          <p class="leise klein">Nach jedem Gespräch entsteht eine kurze Notiz. Sie liegt nur in diesem Browser auf diesem Gerät und hilft dem Wegbegleiter, beim nächsten Mal anzuknüpfen. Du kannst sie in deine Therapiesitzung mitnehmen.</p>
-          <ul class="notiz-liste" id="notiz-liste"></ul>
-          <p class="leise" id="notizen-leer">Noch keine Notizen.</p>
+        <div class="block">
+          <h2>Für deine Therapie</h2>
+          <ul class="themen" id="liste-themen"></ul>
+          <p class="leise" id="themen-leer">Noch keine Themen. Hier sammelst du, was du in deiner Sitzung ansprechen möchtest.</p>
+          <form class="zeile-neu" id="formular-thema">
+            <label class="unsichtbar" for="feld-thema">Neues Thema</label>
+            <input id="feld-thema" type="text" maxlength="80" placeholder="Ein Thema für die nächste Sitzung">
+            <button type="submit" class="knopf zweitrangig">Hinzufügen</button>
+          </form>
+        </div>
+
+        <div class="block">
+          <h2>Mitnehmen oder löschen</h2>
+          <p class="leise">Dein Weg liegt nur in diesem Browser auf diesem Gerät. Du kannst ihn als Textdatei speichern, zum Beispiel für deine Therapiesitzung.</p>
           <div class="reihe">
             <button type="button" class="knopf zweitrangig" id="knopf-exportieren">Als Textdatei speichern</button>
-            <button type="button" class="knopf-text gefahr" id="knopf-alle-loeschen">Alle löschen</button>
+            <button type="button" class="knopf-text gefahr" id="knopf-alle-loeschen">Meinen Weg löschen</button>
           </div>
-        </details>
+        </div>
       </section>
     </main>
 
@@ -132,7 +286,11 @@
 
       <label class="haken">
         <input type="checkbox" id="feld-merken">
-        <span>Notizen nach dem Gespräch in diesem Browser merken</span>
+        <span>Meinen Weg in diesem Browser merken</span>
+      </label>
+      <label class="haken">
+        <input type="checkbox" id="feld-befinden">
+        <span>Vor und nach dem Gespräch fragen, wie es mir geht</span>
       </label>
 
       <details class="einklappbar">
@@ -145,17 +303,19 @@
 
       <details class="einklappbar">
         <summary>App zurücksetzen</summary>
-        <p class="leise klein">Löscht Einwilligung, Notizen und Einstellungen in diesem Browser und meldet dich ab. Danach verhält sich die App wie beim ersten Start. Dein Konto bleibt bestehen.</p>
+        <p class="leise klein">Löscht Einwilligung, deinen Weg und die Einstellungen in diesem Browser und meldet dich ab. Danach verhält sich die App wie beim ersten Start. Dein Konto bleibt bestehen.</p>
         <button type="button" class="knopf zweitrangig gefahr" id="knopf-zuruecksetzen">Alles in diesem Browser löschen</button>
       </details>
 
       <div class="reihe ende">
+        <button type="button" class="knopf-text" id="knopf-abmelden">Abmelden</button>
         <button type="submit" class="knopf" value="speichern">Speichern</button>
       </div>
       <p class="leise klein">Diese Angaben bleiben in diesem Browser. Sie werden nur während eines Gesprächs an den Wegbegleiter übergeben und dort nicht gespeichert.</p>
     </form>
   </dialog>
 
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <div id="ton" hidden></div>
 
   <script src="vendor/supabase.umd.js"></script>

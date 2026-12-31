@@ -1,60 +1,210 @@
 /* Wegbegleiter: Logik der Web-App.
  *
- * Was hier passiert:
- *  - Anmeldung über Supabase (nur von dir angelegte Konten).
- *  - "Gespräch beginnen": Eintrittskarte holen, mit LiveKit verbinden, Mikrofon an.
- *  - Vorname, Notfallkontakt und Notizen liegen NUR in diesem Browser (localStorage)
- *    und werden zu Beginn eines Gesprächs an den Wegbegleiter übergeben.
- *  - "Gespräch beenden": Der Wegbegleiter schreibt eine kurze Notiz, sie wird hier gespeichert.
+ * Aufbau
+ *  - Heute:      Rückblick auf den letzten Schritt, Anliegen wählen, Gespräch beginnen.
+ *  - Gespräch:   Verbindung zum Wegbegleiter (LiveKit), Mikrofon, Zustand.
+ *  - Mitnehmen:  Fazit, nächster kleiner Schritt, Kraftquellen, Themen für die Therapie.
+ *  - Mein Weg:   alle Gespräche als Pfad, Kennzahlen, Kraftquellen, Therapiethemen.
+ *
+ * Daten
+ *  - Alles Persönliche liegt NUR in diesem Browser (localStorage), getrennt je Konto.
+ *  - Zu Beginn eines Gesprächs wird der Stand an den Wegbegleiter übergeben, dort aber nicht gespeichert.
  */
 (function () {
   "use strict";
 
-  var MAX_NOTIZEN = 20; // so viele hebt der Browser auf
-  var NOTIZEN_FUER_BOT = 5; // so viele bekommt der Wegbegleiter zum Anknüpfen
+  var FAZITS_FUER_BOT = 5;
+  var KRAFTQUELLEN_FUER_BOT = 8;
+  var MAX_EINTRAEGE = 200;
   var WARTEN_AUF_BOT_MS = 45000;
+
+  var ANLIEGEN = {
+    frei: "Frei gesprochen",
+    anknuepfen: "Angeknüpft",
+    ruhe: "Zur Ruhe gekommen",
+    therapie: "Therapie vorbereitet"
+  };
+  var ANLIEGEN_HEUTE = {
+    frei: "Heute: was dich gerade beschäftigt",
+    anknuepfen: "Heute: da weitermachen, wo du zuletzt warst",
+    ruhe: "Heute: erst einmal zur Ruhe kommen",
+    therapie: "Heute: deine Therapiesitzung vorbereiten"
+  };
+  var STATUS = {
+    offen: "offen",
+    erledigt: "geschafft",
+    teilweise: "ein Stück geschafft",
+    nicht: "noch nicht geschafft",
+    losgelassen: "losgelassen"
+  };
+  var BEFINDEN = { 1: "sehr schlecht", 2: "schlecht", 3: "geht so", 4: "gut", 5: "sehr gut" };
 
   // ---------------------------------------------------------------- Helfer
   function $(id) { return document.getElementById(id); }
-
   function zeige(element, sichtbar) { element.hidden = !sichtbar; }
+  function meldung(element, text) { element.textContent = text || ""; zeige(element, Boolean(text)); }
 
+  function el(tag, klasse, text) {
+    var e = document.createElement(tag);
+    if (klasse) { e.className = klasse; }
+    if (text !== undefined && text !== null) { e.textContent = text; }
+    return e;
+  }
+
+  function kurz(text, max) {
+    return typeof text === "string" ? text.replace(/\s+/g, " ").trim().slice(0, max) : "";
+  }
+
+  function datum(iso, mitJahr) {
+    try {
+      var optionen = { day: "numeric", month: "long" };
+      if (mitJahr) { optionen.year = "numeric"; }
+      return new Date(iso).toLocaleDateString("de-DE", optionen);
+    } catch (e) { return ""; }
+  }
+
+  function neueId() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  var toastZeit = null;
+  function toast(text) {
+    var t = $("toast");
+    t.textContent = text;
+    zeige(t, true);
+    window.clearTimeout(toastZeit);
+    toastZeit = window.setTimeout(function () { zeige(t, false); }, 3500);
+  }
+
+  // ---------------------------------------------------------------- Speicher (je Konto getrennt)
+  var praefix = "wb.";
   var speicher = {
+    fuerNutzer: function (uid) { praefix = "wb." + (uid || "lokal") + "."; },
     lesen: function (schluessel, ersatz) {
       try {
-        var roh = window.localStorage.getItem("wb." + schluessel);
+        var roh = window.localStorage.getItem(praefix + schluessel);
         return roh === null ? ersatz : JSON.parse(roh);
       } catch (e) { return ersatz; }
     },
     schreiben: function (schluessel, wert) {
-      try { window.localStorage.setItem("wb." + schluessel, JSON.stringify(wert)); return true; }
+      try { window.localStorage.setItem(praefix + schluessel, JSON.stringify(wert)); return true; }
       catch (e) { return false; }
     },
     loeschen: function (schluessel) {
-      try { window.localStorage.removeItem("wb." + schluessel); } catch (e) { /* egal */ }
+      try { window.localStorage.removeItem(praefix + schluessel); } catch (e) { /* egal */ }
     },
     allesLoeschen: function () {
       try {
         var weg = [];
         for (var i = 0; i < window.localStorage.length; i++) {
           var name = window.localStorage.key(i);
-          if (name && name.indexOf("wb.") === 0) { weg.push(name); }
+          if (name && name.indexOf(praefix) === 0) { weg.push(name); }
         }
         weg.forEach(function (name) { window.localStorage.removeItem(name); });
+      } catch (e) { /* egal */ }
+    },
+    // Frühere Version: Daten lagen ohne Kontotrennung unter "wb.<name>". Einmalig übernehmen.
+    uebernehmeAlt: function () {
+      try {
+        var ls = window.localStorage;
+        if (ls.getItem(praefix + "einwilligung") !== null || ls.getItem("wb.einwilligung") === null) { return; }
+        var lies = function (name, ersatz) {
+          try { var r = ls.getItem("wb." + name); return r === null ? ersatz : JSON.parse(r); } catch (e) { return ersatz; }
+        };
+        speicher.schreiben("einwilligung", lies("einwilligung", null));
+        speicher.schreiben("profil", {
+          vorname: lies("vorname", ""),
+          notfallkontakt: lies("notfallkontakt", ""),
+          merken: lies("merken", true),
+          befinden: true
+        });
+        var alt = lies("notizen", []);
+        if (Array.isArray(alt)) {
+          speicher.schreiben("weg", alt.filter(function (n) { return n && typeof n.text === "string"; }).map(function (n) {
+            return { id: neueId(), am: n.am, anliegen: "frei", dauer: null, fazit: n.text, schritt: null, vorher: null, nachher: null, krise: false };
+          }));
+        }
+        ["einwilligung", "vorname", "notfallkontakt", "merken", "notizen"].forEach(function (name) { ls.removeItem("wb." + name); });
       } catch (e) { /* egal */ }
     }
   };
 
-  var ANSICHTEN = ["laden", "einrichtung", "anmelden", "einwilligung", "start"];
-  function ansicht(name) {
-    ANSICHTEN.forEach(function (a) { zeige($("ansicht-" + a), a === name); });
-    zeige($("kopf-aktionen"), name === "start" || name === "einwilligung");
-    zeige($("knopf-einstellungen"), name === "start");
+  function profil() {
+    var p = speicher.lesen("profil", {}) || {};
+    return {
+      vorname: kurz(p.vorname, 40),
+      notfallkontakt: kurz(p.notfallkontakt, 140),
+      merken: p.merken !== false,
+      befinden: p.befinden !== false
+    };
   }
 
-  function meldung(element, text) {
-    element.textContent = text || "";
-    zeige(element, Boolean(text));
+  function weg() {
+    var liste = speicher.lesen("weg", []);
+    return Array.isArray(liste) ? liste.filter(function (e) { return e && typeof e.am === "string"; }) : [];
+  }
+  function speichereWeg(liste) { speicher.schreiben("weg", liste.slice(-MAX_EINTRAEGE)); }
+
+  function liste(schluessel) {
+    var l = speicher.lesen(schluessel, []);
+    return Array.isArray(l) ? l.filter(function (e) { return e && typeof e.text === "string"; }) : [];
+  }
+
+  function ergaenze(schluessel, texte) {
+    var l = liste(schluessel);
+    texte.forEach(function (text) {
+      var sauber = kurz(text, 80);
+      if (!sauber) { return; }
+      var gibtEs = l.some(function (e) { return e.text.toLowerCase() === sauber.toLowerCase(); });
+      if (!gibtEs) { l.push({ id: neueId(), text: sauber, am: new Date().toISOString(), besprochen: false }); }
+    });
+    speicher.schreiben(schluessel, l.slice(-100));
+  }
+
+  // Der jüngste Schritt, den sich die Person vorgenommen hat (oder null).
+  function aktuellerSchritt() {
+    var w = weg();
+    for (var i = w.length - 1; i >= 0; i--) {
+      var s = w[i].schritt;
+      if (s && typeof s.text === "string" && s.text) {
+        return s.status === "losgelassen" ? null : { eintrag: w[i], schritt: s };
+      }
+    }
+    return null;
+  }
+
+  function setzeSchrittStatus(eintragId, status) {
+    var w = weg();
+    w.forEach(function (e) {
+      if (e.id === eintragId && e.schritt) { e.schritt.status = status; e.schritt.rueckmeldungAm = new Date().toISOString(); }
+    });
+    speichereWeg(w);
+  }
+
+  function schritteGegangen(w) {
+    return w.filter(function (e) { return e.schritt && (e.schritt.status === "erledigt" || e.schritt.status === "teilweise"); }).length;
+  }
+
+  // ---------------------------------------------------------------- Ansichten
+  var ANSICHTEN = ["laden", "einrichtung", "anmelden", "einwilligung", "heute", "gespraech", "mitnehmen", "weg"];
+  var aktuelleAnsicht = "laden";
+
+  function ansicht(name) {
+    aktuelleAnsicht = name;
+    ANSICHTEN.forEach(function (a) { zeige($("ansicht-" + a), a === name); });
+    var mitNavigation = name === "heute" || name === "weg";
+    zeige($("tabs"), mitNavigation);
+    Array.prototype.forEach.call(document.querySelectorAll(".tab[data-ziel]"), function (tab) {
+      if (tab.dataset.ziel === name) { tab.setAttribute("aria-current", "page"); } else { tab.removeAttribute("aria-current"); }
+    });
+    if (name === "heute") { zeichneHeute(); }
+    if (name === "weg") { zeichneWeg(); }
+    window.scrollTo(0, 0);
+    var kopfzeile = $("ansicht-" + name).querySelector("h1");
+    if (kopfzeile && name !== "anmelden") {
+      kopfzeile.setAttribute("tabindex", "-1");
+      kopfzeile.focus({ preventScroll: true });
+    }
   }
 
   // ---------------------------------------------------------------- Einrichtung
@@ -73,13 +223,11 @@
   var LK = window.LivekitClient;
 
   // ---------------------------------------------------------------- Anmeldung
-  function nachAnmeldung() {
-    if (speicher.lesen("einwilligung", null)) {
-      ansicht("start");
-      zeichneNotizen();
-    } else {
-      ansicht("einwilligung");
-    }
+  function nachAnmeldung(nutzer) {
+    speicher.fuerNutzer(nutzer && nutzer.id);
+    speicher.uebernehmeAlt();
+    $("formular-einwilligung").reset(); // jedes Konto willigt selbst ein
+    ansicht(speicher.lesen("einwilligung", null) ? "heute" : "einwilligung");
   }
 
   $("formular-anmelden").addEventListener("submit", function (ereignis) {
@@ -97,40 +245,48 @@
         return;
       }
       $("feld-passwort").value = "";
-      nachAnmeldung();
+      nachAnmeldung(ergebnis.data && (ergebnis.data.user || (ergebnis.data.session && ergebnis.data.session.user)));
     }).catch(function () {
       knopf.disabled = false;
       meldung($("meldung-anmelden"), "Keine Verbindung. Bitte versuche es gleich noch einmal.");
     });
   });
 
-  $("knopf-abmelden").addEventListener("click", function () {
-    beendeVerbindung().then(function () { zeigeFazitNicht(); return sb.auth.signOut(); }).then(function () { ansicht("anmelden"); });
-  });
-
   $("formular-einwilligung").addEventListener("submit", function (ereignis) {
     ereignis.preventDefault();
-    speicher.schreiben("einwilligung", { am: new Date().toISOString(), version: 1 });
-    ansicht("start");
-    zeichneNotizen();
+    speicher.schreiben("einwilligung", { am: new Date().toISOString(), version: 2 });
+    ansicht("heute");
+  });
+
+  // ---------------------------------------------------------------- Navigation
+  document.addEventListener("click", function (ereignis) {
+    var ziel = ereignis.target.closest ? ereignis.target.closest("[data-ziel]") : null;
+    if (ziel && (aktuelleAnsicht === "heute" || aktuelleAnsicht === "weg")) { ansicht(ziel.dataset.ziel); }
   });
 
   // ---------------------------------------------------------------- Einstellungen
   var dialog = $("dialog-einstellungen");
 
   $("knopf-einstellungen").addEventListener("click", function () {
-    $("feld-vorname").value = speicher.lesen("vorname", "");
-    $("feld-notfallkontakt").value = speicher.lesen("notfallkontakt", "");
-    $("feld-merken").checked = speicher.lesen("merken", true);
+    var p = profil();
+    $("feld-vorname").value = p.vorname;
+    $("feld-notfallkontakt").value = p.notfallkontakt;
+    $("feld-merken").checked = p.merken;
+    $("feld-befinden").checked = p.befinden;
     $("feld-neues-passwort").value = "";
     meldung($("meldung-passwort"), "");
     dialog.showModal();
   });
 
   $("formular-einstellungen").addEventListener("submit", function () {
-    speicher.schreiben("vorname", $("feld-vorname").value.trim().slice(0, 40));
-    speicher.schreiben("notfallkontakt", $("feld-notfallkontakt").value.trim().slice(0, 140));
-    speicher.schreiben("merken", $("feld-merken").checked);
+    speicher.schreiben("profil", {
+      vorname: kurz($("feld-vorname").value, 40),
+      notfallkontakt: kurz($("feld-notfallkontakt").value, 140),
+      merken: $("feld-merken").checked,
+      befinden: $("feld-befinden").checked
+    });
+    if (aktuelleAnsicht === "heute") { zeichneHeute(); }
+    toast("Einstellungen gespeichert.");
   });
 
   $("knopf-passwort").addEventListener("click", function () {
@@ -143,84 +299,286 @@
     });
   });
 
-  $("knopf-zuruecksetzen").addEventListener("click", function () {
-    if (!window.confirm("Wirklich Einwilligung, Notizen und Einstellungen in diesem Browser löschen und abmelden?")) { return; }
+  function abmelden() {
     dialog.close();
-    beendeVerbindung().then(function () {
-      speicher.allesLoeschen();
-      zeigeFazitNicht();
-      zeichneNotizen();
-      return sb.auth.signOut();
-    }).catch(function () { /* egal */ }).then(function () { ansicht("anmelden"); });
+    return beendeVerbindung().then(function () { return sb.auth.signOut(); })
+      .catch(function () { /* egal */ })
+      .then(function () {
+        abschluss = null;
+        vorher = null;
+        anliegenGewaehlt = false;
+        $("feld-email").value = ""; // auf geteilten Geräten keine Adresse stehen lassen
+        ansicht("anmelden");
+      });
+  }
+
+  $("knopf-abmelden").addEventListener("click", abmelden);
+
+  $("knopf-zuruecksetzen").addEventListener("click", function () {
+    if (!window.confirm("Wirklich Einwilligung, deinen Weg und die Einstellungen in diesem Browser löschen und abmelden?")) { return; }
+    speicher.allesLoeschen();
+    abmelden();
   });
 
-  // ---------------------------------------------------------------- Notizen
-  function ladeNotizen() {
-    var liste = speicher.lesen("notizen", []);
-    return Array.isArray(liste) ? liste.filter(function (n) { return n && typeof n.text === "string"; }) : [];
+  // ---------------------------------------------------------------- Heute
+  var vorher = null; // Befinden vor dem Gespräch (1 bis 5) oder null
+  var anliegenGewaehlt = false; // hat die Person das Anliegen selbst ausgewählt?
+
+  $("auswahl-anliegen").addEventListener("change", function () { anliegenGewaehlt = true; });
+
+  function gruss() {
+    var stunde = new Date().getHours();
+    var text = stunde < 11 ? "Guten Morgen" : (stunde < 18 ? "Guten Tag" : "Guten Abend");
+    var name = profil().vorname;
+    return name ? text + ", " + name : text;
   }
 
-  function datumText(iso) {
-    try {
-      return new Date(iso).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "long", year: "numeric" });
-    } catch (e) { return ""; }
-  }
-
-  function zeichneNotizen() {
-    var notizen = ladeNotizen();
-    var liste = $("notiz-liste");
-    liste.textContent = "";
-    notizen.slice().reverse().forEach(function (notiz) {
-      var zeile = document.createElement("li");
-      var kopf = document.createElement("div");
-      kopf.className = "notiz-kopf";
-      var datum = document.createElement("span");
-      datum.className = "notiz-datum";
-      datum.textContent = datumText(notiz.am);
-      var weg = document.createElement("button");
-      weg.type = "button";
-      weg.className = "knopf-text gefahr";
-      weg.textContent = "Löschen";
-      weg.addEventListener("click", function () {
-        speicher.schreiben("notizen", ladeNotizen().filter(function (n) { return n.am !== notiz.am; }));
-        zeichneNotizen();
-      });
-      kopf.appendChild(datum);
-      kopf.appendChild(weg);
-      var text = document.createElement("p");
-      text.className = "notiz-text";
-      text.textContent = notiz.text;
-      zeile.appendChild(kopf);
-      zeile.appendChild(text);
-      liste.appendChild(zeile);
+  function setzeSkala(behaelter, wert) {
+    Array.prototype.forEach.call(behaelter.querySelectorAll(".stufe"), function (knopf) {
+      knopf.setAttribute("aria-pressed", String(Number(knopf.dataset.wert) === wert));
     });
-    $("notizen-anzahl").textContent = notizen.length ? "(" + notizen.length + ")" : "";
-    zeige($("notizen-leer"), notizen.length === 0);
-    zeige($("knopf-exportieren"), notizen.length > 0);
-    zeige($("knopf-alle-loeschen"), notizen.length > 0);
   }
 
-  function speichereNotiz(text) {
-    var notizen = ladeNotizen();
-    notizen.push({ am: new Date().toISOString(), text: text });
-    speicher.schreiben("notizen", notizen.slice(-MAX_NOTIZEN));
-    zeichneNotizen();
+  function zeichneSchritt() {
+    var aktuell = aktuellerSchritt();
+    zeige($("block-schritt"), Boolean(aktuell));
+    if (!aktuell) { return; }
+    var status = aktuell.schritt.status || "offen";
+    var gegangen = status === "erledigt" || status === "teilweise";
+    $("schritt-titel").textContent = gegangen ? "Dein letzter Schritt" : "Dein nächster Schritt";
+    $("schritt-text").textContent = "„" + aktuell.schritt.text + "“";
+    $("schritt-meta").textContent = "Vorgenommen am " + datum(aktuell.eintrag.am) + ". Wie ist es damit gegangen?";
+    Array.prototype.forEach.call($("schritt-knoepfe").querySelectorAll("[data-status]"), function (knopf) {
+      if (knopf.classList.contains("knopf")) { knopf.setAttribute("aria-pressed", String(knopf.dataset.status === status)); }
+    });
+    var texte = {
+      erledigt: "Geschafft. Das ist ein Schritt auf deinem Weg.",
+      teilweise: "Ein Stück geschafft. Auch das ist ein Schritt.",
+      nicht: "Noch nicht. Im nächsten Gespräch könnt ihr schauen, was es leichter macht."
+    };
+    meldung($("schritt-rueckmeldung"), texte[status] || "");
   }
+
+  function zeichneHeute() {
+    var w = weg();
+    var p = profil();
+    var hatWeg = w.length > 0;
+    $("gruss").textContent = gruss();
+    $("gruss-zeile").textContent = hatWeg ? "Wo möchtest du heute weitergehen?" : "Schön, dass du da bist. Hier beginnt dein Weg.";
+    zeige($("block-ablauf"), !hatWeg);
+    zeichneSchritt();
+
+    zeige($("option-anknuepfen"), hatWeg);
+    var gewaehlt = document.querySelector('input[name="anliegen"]:checked');
+    if (!anliegenGewaehlt || !gewaehlt || (gewaehlt.value === "anknuepfen" && !hatWeg)) {
+      // Wer schon unterwegs ist, knüpft an, solange nichts anderes gewählt wurde.
+      document.querySelector('input[name="anliegen"][value="' + (hatWeg ? "anknuepfen" : "frei") + '"]').checked = true;
+    }
+
+    zeige($("skala-vorher"), p.befinden);
+    if (!p.befinden) { vorher = null; }
+    setzeSkala($("skala-vorher"), vorher);
+    zeige($("hinweis-sehr-schlecht"), vorher === 1);
+
+    zeige($("block-letztes"), hatWeg);
+    if (hatWeg) {
+      var letzter = w[w.length - 1];
+      $("letztes-datum").textContent = datum(letzter.am, true) + " · " + (ANLIEGEN[letzter.anliegen] || ANLIEGEN.frei);
+      $("letztes-fazit").textContent = letzter.fazit || "Zu diesem Gespräch gibt es kein Fazit.";
+    }
+  }
+
+  $("schritt-knoepfe").addEventListener("click", function (ereignis) {
+    var knopf = ereignis.target.closest("[data-status]");
+    var aktuell = aktuellerSchritt();
+    if (!knopf || !aktuell) { return; }
+    setzeSchrittStatus(aktuell.eintrag.id, knopf.dataset.status);
+    if (knopf.dataset.status === "losgelassen") { toast("Der Schritt ist von deinem Weg genommen."); }
+    zeichneSchritt();
+  });
+
+  $("skala-vorher").addEventListener("click", function (ereignis) {
+    var knopf = ereignis.target.closest(".stufe");
+    if (!knopf) { return; }
+    var wert = Number(knopf.dataset.wert);
+    vorher = vorher === wert ? null : wert; // erneutes Antippen nimmt die Auswahl zurück
+    setzeSkala($("skala-vorher"), vorher);
+    zeige($("hinweis-sehr-schlecht"), vorher === 1);
+  });
+
+  // ---------------------------------------------------------------- Mein Weg
+  function zeichnePfad(w) {
+    var pfad = $("pfad");
+    pfad.textContent = "";
+
+    // Oben: was als Nächstes kommt
+    var vorn = el("li", "naechstes");
+    vorn.appendChild(el("h3", null, "Als Nächstes"));
+    var aktuell = aktuellerSchritt();
+    if (aktuell && (aktuell.schritt.status === "offen" || aktuell.schritt.status === "nicht" || !aktuell.schritt.status)) {
+      vorn.appendChild(el("p", "zitat", "„" + aktuell.schritt.text + "“"));
+      vorn.appendChild(el("p", "leise klein", "Vorgenommen am " + datum(aktuell.eintrag.am) + "."));
+    } else {
+      vorn.appendChild(el("p", null, w.length ? "Dein nächster Schritt entsteht im nächsten Gespräch." : "Dein Weg beginnt mit dem ersten Gespräch."));
+    }
+    var los = el("button", "knopf-text link", "Zum Gespräch");
+    los.type = "button";
+    los.dataset.ziel = "heute";
+    vorn.appendChild(los);
+    pfad.appendChild(vorn);
+
+    w.slice().reverse().forEach(function (eintrag) {
+      var s = eintrag.schritt;
+      var gegangen = s && (s.status === "erledigt" || s.status === "teilweise");
+      var li = el("li", gegangen ? "gegangen" : null);
+      li.appendChild(el("h3", null, datum(eintrag.am, true) + " · " + (ANLIEGEN[eintrag.anliegen] || ANLIEGEN.frei)));
+      li.appendChild(el("p", null, eintrag.fazit || "Zu diesem Gespräch gibt es kein Fazit."));
+      if (s && s.text) {
+        var zeile = el("p");
+        zeile.appendChild(document.createTextNode("Schritt: „" + s.text + "“, "));
+        zeile.appendChild(el("span", "marke-status", STATUS[s.status] || STATUS.offen));
+        li.appendChild(zeile);
+      }
+      if (eintrag.vorher || eintrag.nachher) {
+        var teile = [];
+        if (eintrag.vorher) { teile.push("vorher " + BEFINDEN[eintrag.vorher]); }
+        if (eintrag.nachher) { teile.push("danach " + BEFINDEN[eintrag.nachher]); }
+        li.appendChild(el("p", "leise klein", "Befinden: " + teile.join(", ")));
+      }
+      var weg1 = el("button", "knopf-text klein", "Eintrag löschen");
+      weg1.type = "button";
+      weg1.addEventListener("click", function () {
+        if (!window.confirm("Diesen Eintrag von deinem Weg löschen?")) { return; }
+        speichereWeg(weg().filter(function (e) { return e.id !== eintrag.id; }));
+        zeichneWeg();
+      });
+      li.appendChild(weg1);
+      pfad.appendChild(li);
+    });
+  }
+
+  function zeichneKraftquellen() {
+    var quellen = liste("kraftquellen");
+    var ziel = $("liste-kraftquellen");
+    ziel.textContent = "";
+    quellen.forEach(function (quelle) {
+      var li = el("li", "chip");
+      li.appendChild(el("span", null, quelle.text));
+      var weg1 = el("button", "chip-weg", "×");
+      weg1.type = "button";
+      weg1.setAttribute("aria-label", quelle.text + " entfernen");
+      weg1.addEventListener("click", function () {
+        speicher.schreiben("kraftquellen", liste("kraftquellen").filter(function (q) { return q.id !== quelle.id; }));
+        zeichneWeg();
+      });
+      li.appendChild(weg1);
+      ziel.appendChild(li);
+    });
+    zeige($("kraftquellen-leer"), quellen.length === 0);
+    return quellen.length;
+  }
+
+  function zeichneThemen() {
+    var themen = liste("themen");
+    var ziel = $("liste-themen");
+    ziel.textContent = "";
+    themen.forEach(function (thema) {
+      var li = el("li", thema.besprochen ? "besprochen" : null);
+      var haken = el("input");
+      haken.type = "checkbox";
+      haken.id = "thema-" + thema.id;
+      haken.checked = Boolean(thema.besprochen);
+      haken.addEventListener("change", function () {
+        speicher.schreiben("themen", liste("themen").map(function (t) {
+          if (t.id === thema.id) { t.besprochen = haken.checked; }
+          return t;
+        }));
+        zeichneThemen();
+      });
+      var text = el("label", null, thema.text);
+      text.htmlFor = haken.id;
+      var weg1 = el("button", "chip-weg", "×");
+      weg1.type = "button";
+      weg1.setAttribute("aria-label", thema.text + " entfernen");
+      weg1.addEventListener("click", function () {
+        speicher.schreiben("themen", liste("themen").filter(function (t) { return t.id !== thema.id; }));
+        zeichneThemen();
+      });
+      li.appendChild(haken);
+      li.appendChild(text);
+      li.appendChild(weg1);
+      ziel.appendChild(li);
+    });
+    zeige($("themen-leer"), themen.length === 0);
+  }
+
+  function zeichneWeg() {
+    var w = weg();
+    $("weg-zeile").textContent = w.length
+      ? "Seit dem " + datum(w[0].am, true) + " unterwegs."
+      : "Dein Weg beginnt mit dem ersten Gespräch.";
+    $("zahl-gespraeche").textContent = String(w.length);
+    $("zahl-schritte").textContent = String(schritteGegangen(w));
+    zeichnePfad(w);
+    $("zahl-kraftquellen").textContent = String(zeichneKraftquellen());
+    zeichneThemen();
+    var hatDaten = w.length > 0 || liste("kraftquellen").length > 0 || liste("themen").length > 0;
+    zeige($("knopf-exportieren"), hatDaten);
+    zeige($("knopf-alle-loeschen"), hatDaten);
+  }
+
+  $("formular-kraftquelle").addEventListener("submit", function (ereignis) {
+    ereignis.preventDefault();
+    ergaenze("kraftquellen", [$("feld-kraftquelle").value]);
+    $("feld-kraftquelle").value = "";
+    zeichneWeg();
+  });
+
+  $("formular-thema").addEventListener("submit", function (ereignis) {
+    ereignis.preventDefault();
+    ergaenze("themen", [$("feld-thema").value]);
+    $("feld-thema").value = "";
+    zeichneThemen();
+    zeichneWeg();
+  });
 
   $("knopf-alle-loeschen").addEventListener("click", function () {
-    if (window.confirm("Wirklich alle Notizen auf diesem Gerät löschen?")) {
-      speicher.loeschen("notizen");
-      zeichneNotizen();
-    }
+    if (!window.confirm("Wirklich deinen ganzen Weg auf diesem Gerät löschen? Gespräche, Schritte, Kraftquellen und Themen sind dann weg.")) { return; }
+    ["weg", "kraftquellen", "themen"].forEach(speicher.loeschen);
+    zeichneWeg();
+    toast("Dein Weg wurde gelöscht.");
   });
 
   $("knopf-exportieren").addEventListener("click", function () {
-    var zeilen = ["Wegbegleiter: meine Notizen", ""];
-    ladeNotizen().forEach(function (n) { zeilen.push(datumText(n.am), n.text, ""); });
+    var w = weg();
+    var zeilen = ["Wegbegleiter: mein Weg", "Stand: " + datum(new Date().toISOString(), true), ""];
+    zeilen.push(w.length + " Gespräche, " + schritteGegangen(w) + " Schritte gegangen", "");
+    var themen = liste("themen").filter(function (t) { return !t.besprochen; });
+    if (themen.length) {
+      zeilen.push("FÜR MEINE THERAPIE");
+      themen.forEach(function (t) { zeilen.push("- " + t.text); });
+      zeilen.push("");
+    }
+    var quellen = liste("kraftquellen");
+    if (quellen.length) {
+      zeilen.push("WAS MIR GUTTUT");
+      quellen.forEach(function (q) { zeilen.push("- " + q.text); });
+      zeilen.push("");
+    }
+    zeilen.push("GESPRÄCHE");
+    w.forEach(function (e) {
+      zeilen.push(datum(e.am, true) + " (" + (ANLIEGEN[e.anliegen] || ANLIEGEN.frei) + ")");
+      if (e.fazit) { zeilen.push(e.fazit); }
+      if (e.schritt && e.schritt.text) { zeilen.push("Schritt: " + e.schritt.text + " (" + (STATUS[e.schritt.status] || STATUS.offen) + ")"); }
+      if (e.vorher || e.nachher) {
+        zeilen.push("Befinden: " + [e.vorher ? "vorher " + BEFINDEN[e.vorher] : "", e.nachher ? "danach " + BEFINDEN[e.nachher] : ""].filter(Boolean).join(", "));
+      }
+      zeilen.push("");
+    });
     var datei = new Blob([zeilen.join("\r\n")], { type: "text/plain;charset=utf-8" });
     var link = document.createElement("a");
     link.href = URL.createObjectURL(datei);
-    link.download = "wegbegleiter-notizen.txt";
+    link.download = "mein-weg.txt";
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -234,31 +592,29 @@
   var abgebrochen = false;
   var uhr = null;
   var startzeit = 0;
+  var anliegen = "frei";
 
   var ZUSTAND_TEXT = {
-    ruhe: "Bereit, wenn du es bist.",
     mikrofon: "Bitte erlaube den Zugriff auf dein Mikrofon.",
     verbinden: "Verbindung wird aufgebaut …",
     wecken: "Der Wegbegleiter kommt gleich. Das kann einen Moment dauern.",
     zuhoeren: "Ich höre dir zu.",
     nachdenken: "Einen Moment …",
     sprechen: "Der Wegbegleiter spricht.",
-    notiz: "Das Gespräch wird beendet, dein Fazit wird geschrieben …"
+    abschluss: "Das Gespräch wird beendet. Ich fasse zusammen, was du mitnimmst …"
   };
-  var ZUSTAND_KREIS = { mikrofon: "verbinden", wecken: "verbinden", notiz: "nachdenken" };
+  var ZUSTAND_KREIS = { mikrofon: "verbinden", wecken: "verbinden", abschluss: "nachdenken" };
 
   function zustand(name) {
     $("zustand").textContent = ZUSTAND_TEXT[name] || "";
     $("kreis").dataset.zustand = ZUSTAND_KREIS[name] || name;
   }
 
-  function bedienung(imGespraech) {
-    zeige($("knopf-abbrechen"), false);
-    zeige($("knopf-beginnen"), !imGespraech);
-    zeige($("knopf-beenden"), imGespraech);
-    zeige($("knopf-stumm"), imGespraech);
-    zeige($("dauer"), imGespraech);
-    $("knopf-beginnen").disabled = false;
+  function bedienung(phase) { // "verbinden" | "gespraech" | "aus"
+    zeige($("knopf-abbrechen"), phase === "verbinden");
+    zeige($("knopf-beenden"), phase === "gespraech");
+    zeige($("knopf-stumm"), phase === "gespraech");
+    zeige($("dauer"), phase === "gespraech");
     $("knopf-beenden").disabled = false;
     $("knopf-stumm").setAttribute("aria-pressed", "false");
     $("knopf-stumm").textContent = "Mikrofon stumm";
@@ -269,21 +625,14 @@
     $("dauer").textContent = "00:00";
     uhr = window.setInterval(function () {
       var sek = Math.floor((Date.now() - startzeit) / 1000);
-      var m = String(Math.floor(sek / 60)).padStart(2, "0");
-      var s = String(sek % 60).padStart(2, "0");
-      $("dauer").textContent = m + ":" + s;
+      $("dauer").textContent = String(Math.floor(sek / 60)).padStart(2, "0") + ":" + String(sek % 60).padStart(2, "0");
     }, 1000);
   }
-
-  function stoppeUhr() {
-    if (uhr) { window.clearInterval(uhr); uhr = null; }
-  }
+  function stoppeUhr() { if (uhr) { window.clearInterval(uhr); uhr = null; } }
 
   function findeBot(r) {
     var gefunden = null;
-    r.remoteParticipants.forEach(function (teilnehmer) {
-      if (teilnehmer.isAgent) { gefunden = teilnehmer; }
-    });
+    r.remoteParticipants.forEach(function (teilnehmer) { if (teilnehmer.isAgent) { gefunden = teilnehmer; } });
     return gefunden;
   }
 
@@ -303,25 +652,35 @@
     });
   }
 
-  // Übergibt Vorname, Notfallkontakt und die letzten Notizen. Ein paar Versuche,
-  // falls der Wegbegleiter gerade erst den Raum betreten hat.
-  function uebergibDaten(r, teilnehmer, versuch) {
-    var daten = {
-      vorname: speicher.lesen("vorname", ""),
-      notfallkontakt: speicher.lesen("notfallkontakt", ""),
-      notizen: speicher.lesen("merken", true)
-        ? ladeNotizen().slice(-NOTIZEN_FUER_BOT).map(function (n) { return n.text; })
-        : []
+  // Der Stand, an den der Wegbegleiter anknüpft. Wird nur für dieses Gespräch übergeben.
+  function standFuerBot() {
+    var p = profil();
+    var w = weg();
+    var aktuell = aktuellerSchritt();
+    return {
+      vorname: p.vorname,
+      notfallkontakt: p.notfallkontakt,
+      anliegen: anliegen,
+      befinden: vorher,
+      gespraeche: w.length,
+      notizen: p.merken ? w.filter(function (e) { return e.fazit; }).slice(-FAZITS_FUER_BOT).map(function (e) { return e.fazit; }) : [],
+      schritt: p.merken && aktuell ? aktuell.schritt.text : "",
+      schritt_status: p.merken && aktuell ? (aktuell.schritt.status || "offen") : "offen",
+      kraftquellen: p.merken ? liste("kraftquellen").slice(-KRAFTQUELLEN_FUER_BOT).map(function (q) { return q.text; }) : []
     };
+  }
+
+  // Ein paar Versuche, falls der Wegbegleiter gerade erst den Raum betreten hat.
+  function uebergibStand(r, teilnehmer, versuch) {
     return r.localParticipant.performRpc({
       destinationIdentity: teilnehmer.identity,
       method: "sitzung_vorbereiten",
-      payload: JSON.stringify(daten),
+      payload: JSON.stringify(standFuerBot()),
       responseTimeout: 8000
     }).catch(function () {
       if (versuch >= 4) { return null; }
       return new Promise(function (weiter) { window.setTimeout(weiter, 300); })
-        .then(function () { return uebergibDaten(r, teilnehmer, versuch + 1); });
+        .then(function () { return uebergibStand(r, teilnehmer, versuch + 1); });
     });
   }
 
@@ -337,47 +696,25 @@
     raum = null; bot = null; laeuft = false;
     stoppeUhr();
     $("ton").textContent = "";
-    bedienung(false);
-    zustand("ruhe");
+    bedienung("aus");
     return r ? r.disconnect().catch(function () { /* egal */ }) : Promise.resolve();
   }
 
   function fehler(text) {
-    return beendeVerbindung().then(function () { meldung($("meldung-start"), text); });
+    return beendeVerbindung().then(function () {
+      ansicht("heute");
+      meldung($("meldung-start"), text);
+    });
   }
-
-  // Zeigt nach dem Gespräch ein kurzes Fazit. Gespeichert wird es nur, wenn "Notizen merken" an ist.
-  function zeigeFazit(notiz, gespeichert, krise, fehlgeschlagen) {
-    var hinweis = "";
-    if (notiz) {
-      $("fazit-text").textContent = notiz;
-      hinweis = gespeichert
-        ? "Gespeichert unter „Meine Notizen“, nur in diesem Browser."
-        : "Nicht gespeichert, weil „Notizen merken“ ausgeschaltet ist.";
-    } else if (fehlgeschlagen) {
-      $("fazit-text").textContent = "Das Fazit konnte gerade nicht erstellt werden.";
-    } else {
-      $("fazit-text").textContent = "Für ein Fazit war das Gespräch zu kurz.";
-    }
-    $("fazit-hinweis").textContent = hinweis;
-    zeige($("fazit-hinweis"), Boolean(hinweis));
-    zeige($("fazit-krise"), Boolean(krise));
-    zeige($("bereich-fazit"), true);
-  }
-
-  function zeigeFazitNicht() {
-    zeige($("bereich-fazit"), false);
-    $("fazit-text").textContent = "";
-  }
-
-  $("knopf-fazit-schliessen").addEventListener("click", zeigeFazitNicht);
 
   function beginne() {
-    zeigeFazitNicht();
+    var wahl = document.querySelector('input[name="anliegen"]:checked');
+    anliegen = wahl ? wahl.value : "frei";
     meldung($("meldung-start"), "");
-    zeige($("knopf-beginnen"), false);
-    zeige($("knopf-abbrechen"), true);
     abgebrochen = false;
+    $("gespraech-anliegen").textContent = ANLIEGEN_HEUTE[anliegen] || "";
+    ansicht("gespraech");
+    bedienung("verbinden");
     zustand("mikrofon");
 
     // 1) Mikrofon zuerst, damit keine Gesprächszeit beim Erlauben verstreicht.
@@ -393,9 +730,8 @@
       return sb.functions.invoke("token", { body: {} });
     }).then(function (ergebnis) {
       if (!ergebnis || abgebrochen) { return null; }
-      if (ergebnis.error || !ergebnis.data || !ergebnis.data.participantToken) {
-        throw new Error("token");
-      }
+      if (ergebnis.error || !ergebnis.data || !ergebnis.data.participantToken) { throw new Error("token"); }
+
       // 3) Verbinden.
       var r = new LK.Room({
         adaptiveStream: false,
@@ -419,7 +755,7 @@
         }
       });
       r.on(LK.RoomEvent.Disconnected, function () {
-        if (raum === r) { beendeVerbindung(); }
+        if (raum === r && aktuelleAnsicht === "gespraech") { fehler("Die Verbindung wurde getrennt. Du kannst ein neues Gespräch beginnen."); }
       });
 
       return r.connect(ergebnis.data.serverUrl, ergebnis.data.participantToken).then(function () {
@@ -428,14 +764,13 @@
         return Promise.all([warteAufBot(r), r.localParticipant.setMicrophoneEnabled(true)]);
       }).then(function (teile) {
         if (raum !== r) { return null; }
-        var teilnehmer = teile[0];
-        if (!teilnehmer) { throw new Error("bot"); }
-        bot = teilnehmer;
-        return uebergibDaten(r, teilnehmer, 1);
+        if (!teile[0]) { throw new Error("bot"); }
+        bot = teile[0];
+        return uebergibStand(r, bot, 1);
       }).then(function () {
         if (raum !== r) { return; }
         laeuft = true;
-        bedienung(true);
+        bedienung("gespraech");
         starteUhr();
         botZustand((bot && bot.attributes && bot.attributes["lk.agent.state"]) || "listening");
       });
@@ -463,10 +798,10 @@
     $("knopf-beenden").disabled = true;
     zeige($("knopf-stumm"), false);
     laeuft = false;
-    zustand("notiz");
+    var minuten = Math.max(1, Math.round((Date.now() - startzeit) / 60000));
+    zustand("abschluss");
     r.localParticipant.setMicrophoneEnabled(false).catch(function () { /* egal */ });
 
-    var merken = speicher.lesen("merken", true);
     var anfrage = teilnehmer
       ? r.localParticipant.performRpc({
           destinationIdentity: teilnehmer.identity,
@@ -476,30 +811,30 @@
         })
       : Promise.reject(new Error("kein Bot"));
 
-    var fazit = { notiz: "", krise: false, fehlgeschlagen: false };
+    var ergebnis = { fazit: "", schritt: "", gutgetan: [], therapie: [], krise: false, fehlgeschlagen: false, dauer: minuten };
     anfrage.then(function (antwort) {
       try {
         var daten = JSON.parse(antwort);
-        fazit.notiz = (daten.notiz || "").trim();
-        fazit.krise = Boolean(daten.krise);
-      } catch (e) { fazit.fehlgeschlagen = true; }
-      if (fazit.notiz && merken) { speichereNotiz(fazit.notiz); }
+        ergebnis.fazit = kurz(daten.fazit || daten.notiz, 900); // "notiz": ältere Version des Bots
+        ergebnis.schritt = kurz(daten.schritt, 160);
+        ergebnis.gutgetan = Array.isArray(daten.gutgetan) ? daten.gutgetan.map(function (t) { return kurz(t, 80); }).filter(Boolean).slice(0, 2) : [];
+        ergebnis.therapie = Array.isArray(daten.therapie) ? daten.therapie.map(function (t) { return kurz(t, 80); }).filter(Boolean).slice(0, 2) : [];
+        ergebnis.krise = Boolean(daten.krise);
+      } catch (e) { ergebnis.fehlgeschlagen = true; }
     }).catch(function () {
-      fazit.fehlgeschlagen = true; /* Ohne Fazit beenden ist in Ordnung. */
+      ergebnis.fehlgeschlagen = true;
     }).then(function () {
       var ende = raum === r ? beendeVerbindung() : Promise.resolve();
-      return ende.then(function () {
-        zeigeFazit(fazit.notiz, Boolean(fazit.notiz && merken), fazit.krise, fazit.fehlgeschlagen);
-      });
+      return ende.then(function () { zeigeMitnehmen(ergebnis); });
     });
   }
 
   $("knopf-beginnen").addEventListener("click", beginne);
+  $("knopf-beenden").addEventListener("click", beende);
   $("knopf-abbrechen").addEventListener("click", function () {
     abgebrochen = true;
-    beendeVerbindung();
+    beendeVerbindung().then(function () { ansicht("heute"); });
   });
-  $("knopf-beenden").addEventListener("click", beende);
 
   $("knopf-stumm").addEventListener("click", function () {
     if (!raum) { return; }
@@ -509,16 +844,109 @@
     raum.localParticipant.setMicrophoneEnabled(!stumm).catch(function () { /* egal */ });
   });
 
-  window.addEventListener("pagehide", function () {
-    if (raum) { raum.disconnect(); }
+  window.addEventListener("pagehide", function () { if (raum) { raum.disconnect(); } });
+
+  // ---------------------------------------------------------------- Mitnehmen
+  var abschluss = null;
+  var nachher = null;
+
+  function zeichneChips(zielId, blockId, texte) {
+    var ziel = $(zielId);
+    ziel.textContent = "";
+    texte.forEach(function (text) {
+      var chip = el("button", "chip", text);
+      chip.type = "button";
+      chip.setAttribute("aria-pressed", "true");
+      chip.addEventListener("click", function () {
+        chip.setAttribute("aria-pressed", String(chip.getAttribute("aria-pressed") !== "true"));
+      });
+      ziel.appendChild(chip);
+    });
+    zeige($(blockId), texte.length > 0);
+  }
+
+  function gewaehlteChips(zielId) {
+    return Array.prototype.filter.call($(zielId).querySelectorAll(".chip"), function (chip) {
+      return chip.getAttribute("aria-pressed") === "true";
+    }).map(function (chip) { return chip.textContent; });
+  }
+
+  function zeigeMitnehmen(ergebnis) {
+    abschluss = ergebnis;
+    nachher = null;
+    var p = profil();
+    var hatFazit = Boolean(ergebnis.fazit);
+    $("mitnehmen-fazit").textContent = hatFazit
+      ? ergebnis.fazit
+      : (ergebnis.fehlgeschlagen ? "Das Fazit konnte gerade nicht erstellt werden." : "Für ein Fazit war das Gespräch zu kurz.");
+    zeige($("mitnehmen-krise"), ergebnis.krise);
+
+    var speicherbar = p.merken && hatFazit;
+    // Nach einer Krise geht es nicht um Schritte.
+    zeige($("mitnehmen-schritt-block"), speicherbar && !ergebnis.krise);
+    $("feld-schritt").value = ergebnis.krise ? "" : ergebnis.schritt;
+    zeichneChips("mitnehmen-gutgetan", "mitnehmen-gutgetan-block", speicherbar ? ergebnis.gutgetan : []);
+    zeichneChips("mitnehmen-therapie", "mitnehmen-therapie-block", speicherbar ? ergebnis.therapie : []);
+    zeige($("skala-nachher"), speicherbar && p.befinden);
+    setzeSkala($("skala-nachher"), null);
+
+    zeige($("knopf-mitnehmen-speichern"), speicherbar);
+    $("knopf-mitnehmen-verwerfen").textContent = speicherbar ? "Nicht speichern" : "Zurück zu Heute";
+    var hinweis = "";
+    if (!p.merken) { hinweis = "Nichts davon wird gespeichert, weil „Meinen Weg merken“ ausgeschaltet ist."; }
+    else if (speicherbar) { hinweis = "Gespeichert wird nur in diesem Browser. Du entscheidest, was auf deinen Weg kommt."; }
+    $("mitnehmen-hinweis").textContent = hinweis;
+    ansicht("mitnehmen");
+  }
+
+  $("skala-nachher").addEventListener("click", function (ereignis) {
+    var knopf = ereignis.target.closest(".stufe");
+    if (!knopf) { return; }
+    var wert = Number(knopf.dataset.wert);
+    nachher = nachher === wert ? null : wert;
+    setzeSkala($("skala-nachher"), nachher);
+  });
+
+  $("formular-mitnehmen").addEventListener("submit", function (ereignis) {
+    ereignis.preventDefault();
+    if (!abschluss) { ansicht("heute"); return; }
+    var schritt = abschluss.krise ? "" : kurz($("feld-schritt").value, 160);
+    var w = weg();
+    w.push({
+      id: neueId(),
+      am: new Date().toISOString(),
+      anliegen: anliegen,
+      dauer: abschluss.dauer,
+      fazit: abschluss.fazit,
+      schritt: schritt ? { text: schritt, status: "offen" } : null,
+      vorher: vorher,
+      nachher: nachher,
+      krise: abschluss.krise
+    });
+    speichereWeg(w);
+    ergaenze("kraftquellen", gewaehlteChips("mitnehmen-gutgetan"));
+    ergaenze("themen", gewaehlteChips("mitnehmen-therapie"));
+    abschluss = null;
+    vorher = null;
+    anliegenGewaehlt = false;
+    ansicht("heute");
+    toast(schritt ? "Auf deinem Weg gespeichert. Dein nächster Schritt steht oben." : "Auf deinem Weg gespeichert.");
+  });
+
+  $("knopf-mitnehmen-verwerfen").addEventListener("click", function () {
+    abschluss = null;
+    vorher = null;
+    anliegenGewaehlt = false;
+    ansicht("heute");
   });
 
   // ---------------------------------------------------------------- Start
   sb.auth.getSession().then(function (ergebnis) {
-    if (ergebnis.data && ergebnis.data.session) { nachAnmeldung(); } else { ansicht("anmelden"); }
+    var sitzung = ergebnis.data && ergebnis.data.session;
+    if (sitzung) { nachAnmeldung(sitzung.user); } else { ansicht("anmelden"); }
   }).catch(function () { ansicht("anmelden"); });
 
   sb.auth.onAuthStateChange(function (ereignis) {
-    if (ereignis === "SIGNED_OUT") { ansicht("anmelden"); }
+    if (ereignis === "SIGNED_OUT" && aktuelleAnsicht !== "anmelden") { ansicht("anmelden"); }
   });
 })();
