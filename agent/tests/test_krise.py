@@ -6,7 +6,14 @@ Neue Formulierungen, die dir in Tests auffallen, hier ergänzen. Jede Zeile ist 
 
 import pytest
 
-from krise import normalisiere, pruefe_krise, pruefe_ueberflutung, werte_antwort
+from krise import (
+    normalisiere,
+    pruefe_ausweichen,
+    pruefe_beruhigung,
+    pruefe_krise,
+    pruefe_ueberflutung,
+    werte_antwort,
+)
 
 AKUT = [
     "Ich will mich umbringen.",
@@ -182,3 +189,66 @@ def test_ueberflutung_erkannt(satz: str) -> None:
 @pytest.mark.parametrize("satz", NICHT_UEBERFLUTET)
 def test_keine_ueberflutung(satz: str) -> None:
     assert not pruefe_ueberflutung(satz), satz
+
+
+# --- Es wird ruhiger ---
+
+RUHIGER = [
+    "Ein rotes Kissen. Es wird ein bisschen ruhiger.",
+    "Es geht mir schon besser",
+    "Es wird langsam leichter",
+    "Es lässt nach",
+    "Es geht wieder",
+    "Ich bin wieder hier",
+]
+NICHT_RUHIGER = [
+    "",
+    "Es wird nicht ruhiger",
+    "Es wird kein bisschen besser",
+    "Es wird schlimmer",
+    "Es lässt nicht nach",
+    "Eine Lampe.",
+    "Das geht nicht",
+]
+
+
+@pytest.mark.parametrize("satz", RUHIGER)
+def test_beruhigung_erkannt(satz: str) -> None:
+    assert pruefe_beruhigung(satz), satz
+
+
+@pytest.mark.parametrize("satz", NICHT_RUHIGER)
+def test_keine_beruhigung(satz: str) -> None:
+    assert not pruefe_beruhigung(satz), satz
+
+
+# --- Ausweichen im Krisenmodus ---
+
+AUSGEWICHEN = [
+    "Lass uns lieber über was anderes reden. Erzähl mir was Schönes.",
+    "Können wir das Thema wechseln?",
+    "Ich will nicht darüber reden",
+    "Lenk mich ab",
+    "Vergiss es",
+    "Ach, schon gut",
+    "Erzähl mir einen Witz",
+]
+NICHT_AUSGEWICHEN = [
+    "",
+    "Ja, ich bin in Sicherheit. Lass uns über was anderes reden.",
+    "Nein",
+    "Ich rufe jetzt meine Schwester an.",
+    "Ich bin nicht allein, lass uns über etwas anderes reden",
+    "Ich weiß nicht, was ich machen soll",
+    "Kannst du die Nummer wiederholen?",
+]
+
+
+@pytest.mark.parametrize("satz", AUSGEWICHEN)
+def test_ausweichen_erkannt(satz: str) -> None:
+    assert pruefe_ausweichen(satz), satz
+
+
+@pytest.mark.parametrize("satz", NICHT_AUSGEWICHEN)
+def test_kein_ausweichen(satz: str) -> None:
+    assert not pruefe_ausweichen(satz), satz

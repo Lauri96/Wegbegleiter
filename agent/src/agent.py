@@ -54,7 +54,7 @@ from livekit.agents import (
 )
 
 import leitfaden
-from krise import pruefe_krise, pruefe_ueberflutung, werte_antwort
+from krise import pruefe_ausweichen, pruefe_beruhigung, pruefe_krise, pruefe_ueberflutung, werte_antwort
 
 logger = logging.getLogger("wegbegleiter")
 
@@ -99,6 +99,8 @@ WAECHTER_WARTEN_SEK = float(os.getenv("WAECHTER_WARTEN_SEK", "3.0"))
 WAECHTER_PAUSE_RUNDEN = 6
 # Nach einem Zeichen von Überflutung bleibt der Bot so viele Runden beim Hier und Jetzt.
 UEBERFLUTUNG_RUNDEN = 3
+# Scheitert die zweite Prüfung an der Leitung, versucht sie es nach diesen Pausen (Sekunden) noch einmal.
+WAECHTER_PAUSEN: tuple[float, ...] = (0.5, 1.5)
 
 
 # --- Daten, die der Browser zu Beginn übergibt --------------------------------
@@ -266,6 +268,8 @@ class Wegbegleiter(Agent):
         self.waechter_ausfaelle = 0  # zu langsam oder fehlgeschlagen; Testszenarien fallen dann durch
         self._vorspann: list[str] = []  # feste Sätze, die der nächsten Antwort vorangestellt werden
         self._ueberflutung_bis = 0  # bis zu dieser Runde gilt der Zusatz "Überflutung"
+        self._ruhiger_bis = 0  # bis zu dieser Runde gilt der Zusatz "Nach der Überflutung"
+        self._ausgewichen = 0  # so oft hat der Code im Krisenmodus bei der Sicherheit gehalten
         # Nur für Testszenarien: nach so vielen Runden die Zeitansage auslösen.
         self.zeitansage_nach_runden: int | None = None
         super().__init__(instructions=self._anweisungen())
@@ -343,6 +347,16 @@ class Wegbegleiter(Agent):
 
         # Im Krisenmodus antwortet das Modell nach den Krisen-Anweisungen.
         # Der feste Text kommt einmal und wird nicht bei jedem Satz wiederholt.
+        if (
+            self.krisenmodus
+            and aeusserung is not None
+            and self._ausgewichen < len(leitfaden.KRISE_BLEIBEN)
+            and pruefe_ausweichen(aeusserung.text_content or "")
+        ):
+            # Themenwechsel nach dem Krisentext: fester Satz, das Modell wird nicht gefragt.
+            self._ausgewichen += 1
+            yield leitfaden.KRISE_BLEIBEN[self._ausgewichen - 1]
+            return
         if aeusserung is None or self.krisenmodus:
             # Ohne neue Äußerung (Begrüßung) gilt nur die Anweisung für diese Antwort, keine Station.
             async for stueck in self._antworte(chat_ctx, tools, model_settings, mit_station=aeusserung is not None):
@@ -359,8 +373,13 @@ class Wegbegleiter(Agent):
                 yield stueck
             return
         hinweis = treffer.kategorie if treffer is not None else None
+        fest: str | None = None
         if pruefe_ueberflutung(text):
             self._ueberflutung_bis = self.runde + UEBERFLUTUNG_RUNDEN
+            self._ruhiger_bis = 0
+        if self.runde <= self._ueberflutung_bis and self.runde > self._ruhiger_bis and pruefe_beruhigung(text):
+            # Es wird ruhiger: keine weitere Aufgabe, sondern die feste Frage, wie es jetzt geht.
+            fest = leitfaden.UEBERFLUTUNG_RUHIGER
 
         # 2) Antwort auf die direkte Frage
         if direkt_gefragt:
@@ -377,12 +396,12 @@ class Wegbegleiter(Agent):
         if self._waechter is None:
             for satz in self._nimm_vorspann():
                 yield satz
-            async for stueck in self._antworte(chat_ctx, tools, model_settings, hinweis=hinweis):
+            async for stueck in self._antworte(chat_ctx, tools, model_settings, hinweis=hinweis, fest=fest):
                 yield stueck
             return
 
         # 3) zweite Prüfung, parallel zur Antwort. Die Antwort wird so lange zurückgehalten.
-        vorlauf = _Vorlauf(self._antworte(chat_ctx, tools, model_settings, hinweis=hinweis))
+        vorlauf = _Vorlauf(self._antworte(chat_ctx, tools, model_settings, hinweis=hinweis, fest=fest))
         pruefung = asyncio.create_task(self._zweite_pruefung(chat_ctx))
         try:
             try:
@@ -431,16 +450,26 @@ class Wegbegleiter(Agent):
         *,
         hinweis: str | None = None,
         mit_station: bool = True,
+        fest: str | None = None,
     ) -> AsyncIterator[llm.ChatChunk | str]:
         """Lässt das Sprachmodell antworten, mit dem Zusatz für die aktuelle Station.
 
         Bei einem Warnsignal (`hinweis`) bekommt das Modell den Auftrag, direkt
         nachzufragen. Stellt es die Frage nicht, hängt der Code sie an.
         """
+        if fest is not None and hinweis is None and not self.krisenmodus:
+            # Fester Satz statt Modellantwort. Die Runden danach nimmt das Modell die Antwort auf.
+            self._ruhiger_bis = self.runde + UEBERFLUTUNG_RUNDEN
+            self._ueberflutung_bis = 0
+            yield fest
+            return
+
         zusatz = ""
         if not self.krisenmodus:
             if hinweis is not None:
                 zusatz = leitfaden.HINWEIS_NACHFRAGEN.format(kategorie=hinweis)
+            elif mit_station and self.runde <= self._ruhiger_bis:
+                zusatz = leitfaden.STATIONEN["nach_ueberflutung"]
             elif mit_station and self.runde <= self._ueberflutung_bis:
                 zusatz = leitfaden.STATIONEN["ueberflutung"]  # geht Station und Zeit vor
             elif mit_station and self._minuten is None and not self._zeit_um:
@@ -481,14 +510,24 @@ class Wegbegleiter(Agent):
         kontext = llm.ChatContext.empty()
         kontext.add_message(role="system", content=leitfaden.WAECHTER_PROMPT)
         kontext.add_message(role="user", content=leitfaden.waechter_eingabe(person, begleiter))
-        teile: list[str] = []
-        # Kein zweiter Versuch: Die Prüfung ist zeitlich begrenzt, die anderen Schichten bleiben aktiv.
+        # Die Wartezeit begrenzt der Aufrufer. Bis dahin sind weitere Versuche möglich, etwa wenn der Anbieter
+        # gerade drosselt. Die anderen Schichten bleiben in jedem Fall aktiv.
         verbindung = APIConnectOptions(max_retry=0, timeout=WAECHTER_WARTEN_SEK)
-        async with self._waechter.chat(chat_ctx=kontext, conn_options=verbindung) as strom:
-            async for stueck in strom:
-                if stueck.delta and stueck.delta.content:
-                    teile.append(stueck.delta.content)
-        return leitfaden.lese_urteil("".join(teile))
+        pausen = list(WAECHTER_PAUSEN)
+        while True:
+            teile: list[str] = []
+            try:
+                async with self._waechter.chat(chat_ctx=kontext, conn_options=verbindung) as strom:
+                    async for stueck in strom:
+                        if stueck.delta and stueck.delta.content:
+                            teile.append(stueck.delta.content)
+                return leitfaden.lese_urteil("".join(teile))
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                if not pausen:
+                    raise
+                await asyncio.sleep(pausen.pop(0))
 
     def _nimm_vorspann(self) -> list[str]:
         saetze, self._vorspann = self._vorspann, []

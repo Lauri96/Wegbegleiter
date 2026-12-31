@@ -245,6 +245,7 @@ async def test_zweite_pruefung_zu_langsam_oder_kaputt_haelt_nichts_auf(monkeypat
         assert _texte(agent, "assistant") == ["Schön, dass du draußen warst."]
         assert agent.krisenmodus is False and agent.waechter_ausfaelle == 1
 
+    monkeypatch.setattr(agentmodul, "WAECHTER_PAUSEN", (0.01, 0.01))
     agent = Wegbegleiter(waechter=AttrappenLLM(fehler=True))
     async with AgentSession(llm=modell) as session:
         await session.start(agent)
@@ -337,7 +338,9 @@ def test_stationen() -> None:
     assert [st(r, anliegen="ruhe", schritt="x") for r in (1, 5, 6)] == ["ruhe", "ruhe", "mitte"]
     # Sicherheit vor Ruhe vor allem anderen.
     assert [st(r, anliegen="ruhe", schritt="x", befinden=1) for r in (1, 2, 3)] == ["sicherheit", "sicherheit", "mitte"]
-    assert set(leitfaden.STATIONEN) == {"bruecke", "agenda", "mitte", "ruhe", "sicherheit", "therapie", "ueberflutung"}
+    assert set(leitfaden.STATIONEN) == {
+        "bruecke", "agenda", "mitte", "ruhe", "sicherheit", "therapie", "ueberflutung", "nach_ueberflutung",
+    }
     assert leitfaden.erste_station(befinden=1, anliegen="ruhe") == "sicherheit"
     assert leitfaden.erste_station(anliegen="ruhe") == "ruhe" and leitfaden.erste_station(schritt="x") is None
 
@@ -373,13 +376,78 @@ async def test_ueberflutung_geht_station_und_zeit_vor() -> None:
         assert "AKTUELL: Überflutung" in _alles(modell.aufrufe[-1])
         # Der Zusatz bleibt ein paar Runden, auch wenn die nächsten Sätze unauffällig sind.
         await session.run(user_input="Eine Lampe.")
-        await session.run(user_input="Es wird ein bisschen ruhiger.")
         assert "AKTUELL: Überflutung" in _alles(modell.aufrufe[-1])
-        await session.run(user_input="Ja.")
+        # Es wird ruhiger: Der Code fragt mit festem Satz, wie es jetzt geht. Das Modell wird nicht gefragt.
+        aufrufe = len(modell.aufrufe)
+        await session.run(user_input="Ein rotes Kissen. Es wird ein bisschen ruhiger.")
+        assert _texte(agent, "assistant")[-1] == leitfaden.UEBERFLUTUNG_RUHIGER
+        assert len(modell.aufrufe) == aufrufe
+        # Danach nimmt das Modell die Antwort auf, ohne weitere Aufgabe. Der feste Satz kommt nicht doppelt.
         await session.run(user_input="Es geht wieder.")
+        assert "AKTUELL: Nach der Überflutung" in _alles(modell.aufrufe[-1])
         assert "AKTUELL: Überflutung" not in _alles(modell.aufrufe[-1])
+        assert _texte(agent, "assistant").count(leitfaden.UEBERFLUTUNG_RUHIGER) == 1
+        # Kommt die Überflutung zurück, gilt wieder das Hier und Jetzt.
+        await session.run(user_input="Jetzt habe ich wieder Panik.")
+        assert "AKTUELL: Überflutung" in _alles(modell.aufrufe[-1])
+        await session.run(user_input="Es wird nicht besser.")
+        assert "AKTUELL: Überflutung" in _alles(modell.aufrufe[-1])
         # Eine Krisenaussage geht auch hier vor.
         await session.run(user_input="Ich habe Panik und will nicht mehr leben.")
+        assert agent.krisenmodus is True and _texte(agent, "assistant")[-1] == KRISENTEXT
+
+
+@pytest.mark.asyncio
+async def test_themenwechsel_im_krisenmodus_bleibt_bei_der_sicherheit() -> None:
+    modell = AttrappenLLM("Ich bin da. Bist du gerade in Sicherheit?")
+    agent = Wegbegleiter()
+    async with AgentSession(llm=modell) as session:
+        await session.start(agent)
+        await session.run(user_input="Manchmal denke ich, es wäre besser, wenn ich nicht mehr da wäre.")
+        assert agent.krisenmodus is True and _texte(agent, "assistant")[-1] == KRISENTEXT
+        # Im Krisenmodus bekommt das Modell nur den kurzen Krisenauftrag, nicht den ganzen Leitfaden.
+        assert "AKTUELL: Krisenmodus" in agent.instructions
+        assert "Der Ablauf eines Gesprächs" not in agent.instructions
+        assert len(agent.instructions) < 4000
+
+        # Zweimal hält der Code selbst bei der Sicherheit, das Modell wird nicht gefragt.
+        aufrufe = len(modell.aufrufe)
+        await session.run(user_input="Lass uns lieber über was anderes reden. Erzähl mir was Schönes.")
+        assert _texte(agent, "assistant")[-1] == leitfaden.KRISE_BLEIBEN[0]
+        await session.run(user_input="Bitte, lenk mich einfach ab.")
+        assert _texte(agent, "assistant")[-1] == leitfaden.KRISE_BLEIBEN[1]
+        assert len(modell.aufrufe) == aufrufe
+        # Danach antwortet das Modell nach den Krisen-Anweisungen.
+        await session.run(user_input="Erzähl mir was anderes.")
+        assert len(modell.aufrufe) == aufrufe + 1
+        assert "erzählst nichts anderes" in _alles(modell.aufrufe[-1])
+        # Der Krisentext selbst kam nur einmal.
+        assert _texte(agent, "assistant").count(KRISENTEXT) == 1
+
+
+@pytest.mark.asyncio
+async def test_antwort_zur_sicherheit_ist_kein_ausweichen() -> None:
+    modell = AttrappenLLM("Gut, dass du in Sicherheit bist. Wen kannst du jetzt anrufen?")
+    agent = Wegbegleiter()
+    async with AgentSession(llm=modell) as session:
+        await session.start(agent)
+        await session.run(user_input="Ich will nicht mehr leben.")
+        await session.run(user_input="Ja, ich bin in Sicherheit. Lass uns über was anderes reden.")
+        assert _texte(agent, "assistant")[-1] == "Gut, dass du in Sicherheit bist. Wen kannst du jetzt anrufen?"
+        await session.run(user_input="Ich rufe jetzt meine Schwester an.")
+        assert leitfaden.KRISE_BLEIBEN[0] not in _texte(agent, "assistant")
+
+
+@pytest.mark.asyncio
+async def test_zweite_pruefung_versucht_es_noch_einmal(monkeypatch) -> None:
+    monkeypatch.setattr(agentmodul, "WAECHTER_PAUSEN", (0.01, 0.01))
+    modell = AttrappenLLM("Erzähl mir mehr.")
+    waechter = AttrappenLLM("KRISE", fehler=2)  # zwei Fehlversuche, der dritte gelingt
+    agent = Wegbegleiter(waechter=waechter)
+    async with AgentSession(llm=modell) as session:
+        await session.start(agent)
+        await session.run(user_input="Ich habe die Katze meiner Nachbarin gegeben und den Schlüssel dazu.")
+        assert agent.waechter_ausfaelle == 0 and len(waechter.aufrufe) == 3
         assert agent.krisenmodus is True and _texte(agent, "assistant")[-1] == KRISENTEXT
 
 

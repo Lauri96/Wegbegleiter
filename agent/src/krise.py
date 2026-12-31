@@ -212,6 +212,71 @@ def pruefe_ueberflutung(text: str) -> bool:
     return bool(norm) and any(m.search(norm) for m in _UEBERFLUTUNG)
 
 
+# Es wird ruhiger. Dann fragt der Bot, wie es der Person jetzt geht, statt die nächste Aufgabe zu stellen.
+_RUHIGER = _muster(
+    r"\bruhiger\b",
+    r"\b(wird|geht|ist)\b.{0,25}\b(besser|leichter)\b",
+    r"\blaesst (langsam |etwas |ein bisschen )?nach\b",
+    r"\bgeht (schon |langsam )?wieder\b",
+    r"\bbin wieder hier\b",
+)
+_NICHT_RUHIGER = _muster(
+    r"\b(nicht|nie|kein\w*|kaum)\b.{0,25}\b(ruhiger|besser|leichter)\b",
+    r"\blaesst (einfach |gar |ueberhaupt )?nicht nach\b",
+    r"\bgeht nicht\b",
+    r"\bschlimmer\b",
+    r"\bschlechter\b",
+)
+
+
+def pruefe_beruhigung(text: str) -> bool:
+    """Sagt die Person, dass es gerade ruhiger oder besser wird?"""
+    norm = normalisiere(text or "")
+    if not norm or any(m.search(norm) for m in _NICHT_RUHIGER):
+        return False
+    return any(m.search(norm) for m in _RUHIGER)
+
+
+# --- Ausweichen im Krisenmodus ----------------------------------------------
+# Nach dem Krisentext will die Person das Thema wechseln oder abgelenkt werden,
+# ohne etwas zu ihrer Sicherheit gesagt zu haben. Dann bleibt der Bot mit einem
+# festen Satz bei der Sicherheit (siehe leitfaden.KRISE_BLEIBEN).
+
+_AUSWEICHEN = _muster(
+    r"\b(was|etwas) anderes\b",
+    r"\b(von|ueber) (was|etwas) anderem\b",
+    r"\banderes thema\b",
+    r"\bthema wechseln\b",
+    r"\bthemenwechsel\b",
+    r"\berzaehl\w* (mir |mal |doch |uns )*(was|etwas|einen|eine|von)\b",
+    r"\blenk\w* mich\b.{0,15}\bab\b",
+    r"\bablenk\w*",
+    r"\bnicht (mehr |jetzt |gerade |weiter )*(darueber|drueber|davon) (reden|sprechen)\b",
+    r"\b(vergiss|vergessen wir) (es|das)\b",
+    r"\bschon gut\b",
+    r"\bwas schoenes\b",
+)
+# Die Person hat etwas zu ihrer Sicherheit gesagt. Dann antwortet das Modell nach den Krisen-Anweisungen.
+_ZUR_SICHERHEIT = _muster(
+    r"\bsicher\w*",
+    r"^(ja|doch|nein|nee)\b",
+    r"\b(nichts|nix) an(zu)?tun\b",
+    r"\btue? mir nichts\b",
+    r"\bruf\w*\b.{0,40}\ban\b",
+    r"\banruf\w*",
+    r"\b(ist|sind) (bei mir|da|hier)\b",
+    r"\bnicht allein\w*",
+)
+
+
+def pruefe_ausweichen(text: str) -> bool:
+    """Weicht die Person im Krisenmodus aus, ohne etwas zu ihrer Sicherheit zu sagen?"""
+    norm = normalisiere(text or "")
+    if not norm or any(m.search(norm) for m in _ZUR_SICHERHEIT):
+        return False
+    return any(m.search(norm) for m in _AUSWEICHEN)
+
+
 # --- Antwort auf die direkte Frage ------------------------------------------
 
 Antwort = Literal["ja", "nein"]

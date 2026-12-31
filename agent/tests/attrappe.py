@@ -19,7 +19,10 @@ class _Strom(llm.LLMStream):
     async def _run(self) -> None:
         if self._modell.verzoegerung:
             await asyncio.sleep(self._modell.verzoegerung)
-        if self._modell.fehler:
+        if self._modell.fehler is True:
+            raise RuntimeError("Attrappe: Fehler")
+        if self._modell.fehler:  # Zahl: nur die ersten n Aufrufe scheitern
+            self._modell.fehler -= 1
             raise RuntimeError("Attrappe: Fehler")
         if isinstance(self._antwort, dict):
             delta = llm.ChoiceDelta(
@@ -40,7 +43,7 @@ class AttrappenLLM(llm.LLM):
         *,
         antworten: list[Any] | None = None,
         verzoegerung: float = 0.0,
-        fehler: bool = False,
+        fehler: bool | int = False,
     ) -> None:
         super().__init__()
         self.antwort = antwort
