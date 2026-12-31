@@ -92,6 +92,14 @@
           <p class="leise klein" id="hinweis-ki">Du sprichst mit einer KI, nicht mit einem Menschen.</p>
         </div>
 
+        <div class="karte fazit" id="bereich-fazit" hidden>
+          <h2>Fazit dieses Gesprächs</h2>
+          <p class="fazit-text" id="fazit-text" role="status"></p>
+          <p class="leise klein" id="fazit-hinweis"></p>
+          <p class="fazit-krise" id="fazit-krise" hidden><strong>Wenn es dir weiter sehr schlecht geht:</strong> Notruf <a href="tel:112">112</a> · TelefonSeelsorge <a href="tel:08001110111">0800 111 0 111</a>. Sprich bitte auch mit deiner Therapeutin oder deinem Therapeuten darüber.</p>
+          <button type="button" class="knopf zweitrangig" id="knopf-fazit-schliessen">Schließen</button>
+        </div>
+
         <details class="karte notizen" id="bereich-notizen">
           <summary>Meine Notizen <span class="zaehler" id="notizen-anzahl"></span></summary>
           <p class="leise klein">Nach jedem Gespräch entsteht eine kurze Notiz. Sie liegt nur in diesem Browser auf diesem Gerät und hilft dem Wegbegleiter, beim nächsten Mal anzuknüpfen. Du kannst sie in deine Therapiesitzung mitnehmen.</p>
@@ -133,6 +141,12 @@
         <input id="feld-neues-passwort" type="password" autocomplete="new-password" minlength="10">
         <button type="button" class="knopf zweitrangig" id="knopf-passwort">Passwort speichern</button>
         <p class="meldung" id="meldung-passwort" role="status" hidden></p>
+      </details>
+
+      <details class="einklappbar">
+        <summary>App zurücksetzen</summary>
+        <p class="leise klein">Löscht Einwilligung, Notizen und Einstellungen in diesem Browser und meldet dich ab. Danach verhält sich die App wie beim ersten Start. Dein Konto bleibt bestehen.</p>
+        <button type="button" class="knopf zweitrangig gefahr" id="knopf-zuruecksetzen">Alles in diesem Browser löschen</button>
       </details>
 
       <div class="reihe ende">

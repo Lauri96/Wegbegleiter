@@ -208,6 +208,18 @@ input:focus-visible, button:focus-visible, summary:focus-visible, a:focus-visibl
 .dauer { font-variant-numeric: tabular-nums; margin: 0; }
 .aktionen { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin-bottom: 14px; }
 
+/* Fazit nach dem Gespräch */
+.fazit { margin-bottom: 18px; border-color: var(--akzent); }
+.fazit-text { font-size: 1.05rem; white-space: pre-wrap; margin-bottom: 10px; }
+.fazit-krise {
+  background: var(--akzent-hell);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-top: 12px;
+}
+.fazit .knopf { margin-top: 6px; }
+.knopf.zweitrangig.gefahr { color: var(--gefahr); border-color: var(--gefahr); }
+
 /* Notizen */
 .karte.notizen { padding: 0; }
 .notizen > summary, .einklappbar > summary {

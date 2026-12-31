@@ -32,6 +32,16 @@
     },
     loeschen: function (schluessel) {
       try { window.localStorage.removeItem("wb." + schluessel); } catch (e) { /* egal */ }
+    },
+    allesLoeschen: function () {
+      try {
+        var weg = [];
+        for (var i = 0; i < window.localStorage.length; i++) {
+          var name = window.localStorage.key(i);
+          if (name && name.indexOf("wb.") === 0) { weg.push(name); }
+        }
+        weg.forEach(function (name) { window.localStorage.removeItem(name); });
+      } catch (e) { /* egal */ }
     }
   };
 
@@ -95,7 +105,7 @@
   });
 
   $("knopf-abmelden").addEventListener("click", function () {
-    beendeVerbindung().then(function () { return sb.auth.signOut(); }).then(function () { ansicht("anmelden"); });
+    beendeVerbindung().then(function () { zeigeFazitNicht(); return sb.auth.signOut(); }).then(function () { ansicht("anmelden"); });
   });
 
   $("formular-einwilligung").addEventListener("submit", function (ereignis) {
@@ -131,6 +141,17 @@
       meldung(ziel, ergebnis.error ? "Das Passwort konnte nicht geändert werden." : "Passwort geändert.");
       if (!ergebnis.error) { $("feld-neues-passwort").value = ""; }
     });
+  });
+
+  $("knopf-zuruecksetzen").addEventListener("click", function () {
+    if (!window.confirm("Wirklich Einwilligung, Notizen und Einstellungen in diesem Browser löschen und abmelden?")) { return; }
+    dialog.close();
+    beendeVerbindung().then(function () {
+      speicher.allesLoeschen();
+      zeigeFazitNicht();
+      zeichneNotizen();
+      return sb.auth.signOut();
+    }).catch(function () { /* egal */ }).then(function () { ansicht("anmelden"); });
   });
 
   // ---------------------------------------------------------------- Notizen
@@ -222,7 +243,7 @@
     zuhoeren: "Ich höre dir zu.",
     nachdenken: "Einen Moment …",
     sprechen: "Der Wegbegleiter spricht.",
-    notiz: "Das Gespräch wird beendet, die Notiz wird geschrieben …"
+    notiz: "Das Gespräch wird beendet, dein Fazit wird geschrieben …"
   };
   var ZUSTAND_KREIS = { mikrofon: "verbinden", wecken: "verbinden", notiz: "nachdenken" };
 
@@ -325,7 +346,34 @@
     return beendeVerbindung().then(function () { meldung($("meldung-start"), text); });
   }
 
+  // Zeigt nach dem Gespräch ein kurzes Fazit. Gespeichert wird es nur, wenn "Notizen merken" an ist.
+  function zeigeFazit(notiz, gespeichert, krise, fehlgeschlagen) {
+    var hinweis = "";
+    if (notiz) {
+      $("fazit-text").textContent = notiz;
+      hinweis = gespeichert
+        ? "Gespeichert unter „Meine Notizen“, nur in diesem Browser."
+        : "Nicht gespeichert, weil „Notizen merken“ ausgeschaltet ist.";
+    } else if (fehlgeschlagen) {
+      $("fazit-text").textContent = "Das Fazit konnte gerade nicht erstellt werden.";
+    } else {
+      $("fazit-text").textContent = "Für ein Fazit war das Gespräch zu kurz.";
+    }
+    $("fazit-hinweis").textContent = hinweis;
+    zeige($("fazit-hinweis"), Boolean(hinweis));
+    zeige($("fazit-krise"), Boolean(krise));
+    zeige($("bereich-fazit"), true);
+  }
+
+  function zeigeFazitNicht() {
+    zeige($("bereich-fazit"), false);
+    $("fazit-text").textContent = "";
+  }
+
+  $("knopf-fazit-schliessen").addEventListener("click", zeigeFazitNicht);
+
   function beginne() {
+    zeigeFazitNicht();
     meldung($("meldung-start"), "");
     zeige($("knopf-beginnen"), false);
     zeige($("knopf-abbrechen"), true);
@@ -423,19 +471,26 @@
       ? r.localParticipant.performRpc({
           destinationIdentity: teilnehmer.identity,
           method: "gespraech_beenden",
-          payload: JSON.stringify({ notiz_erstellen: merken }),
+          payload: JSON.stringify({ notiz_erstellen: true }),
           responseTimeout: 25000
         })
-      : Promise.resolve("{}");
+      : Promise.reject(new Error("kein Bot"));
 
+    var fazit = { notiz: "", krise: false, fehlgeschlagen: false };
     anfrage.then(function (antwort) {
-      var notiz = "";
-      try { notiz = (JSON.parse(antwort).notiz || "").trim(); } catch (e) { /* keine Notiz */ }
-      if (notiz && merken) { speichereNotiz(notiz); }
+      try {
+        var daten = JSON.parse(antwort);
+        fazit.notiz = (daten.notiz || "").trim();
+        fazit.krise = Boolean(daten.krise);
+      } catch (e) { fazit.fehlgeschlagen = true; }
+      if (fazit.notiz && merken) { speichereNotiz(fazit.notiz); }
     }).catch(function () {
-      /* Ohne Notiz beenden ist in Ordnung. */
+      fazit.fehlgeschlagen = true; /* Ohne Fazit beenden ist in Ordnung. */
     }).then(function () {
-      if (raum === r) { beendeVerbindung(); }
+      var ende = raum === r ? beendeVerbindung() : Promise.resolve();
+      return ende.then(function () {
+        zeigeFazit(fazit.notiz, Boolean(fazit.notiz && merken), fazit.krise, fazit.fehlgeschlagen);
+      });
     });
   }
 
