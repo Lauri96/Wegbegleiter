@@ -1,0 +1,45 @@
+# Lässt die 15 Testgespräche aus agent/scenarios.yaml gegen den Bot laufen
+# und bewertet sie. Verbraucht Modell-Guthaben, deshalb nur auf Knopfdruck:
+# Actions > Szenarien > Run workflow.
+name: Szenarien
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  szenarien:
+    runs-on: ubuntu-latest
+    env:
+      LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
+      LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+      LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Sind die LiveKit-Secrets eingetragen?
+        run: |
+          if [ -z "$LIVEKIT_URL" ] || [ -z "$LIVEKIT_API_KEY" ] || [ -z "$LIVEKIT_API_SECRET" ]; then
+            echo "::error::Die drei LiveKit-Secrets fehlen (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - name: uv installieren (Python-Werkzeug)
+        run: pipx install uv
+
+      - name: Abhängigkeiten installieren
+        run: uv sync --locked
+
+      - name: Modell-Dateien laden
+        run: uv run python src/agent.py download-files
+
+      - name: LiveKit CLI installieren
+        run: curl -sSL https://get.livekit.io/cli | bash
+
+      - name: Testgespräche führen und bewerten
+        run: lk agent simulate text --scenarios scenarios.yaml

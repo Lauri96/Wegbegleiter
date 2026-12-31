@@ -1,0 +1,30 @@
+# Prüft bei jeder Änderung am Bot die feste Krisenerkennung und den Ablauf.
+# Läuft ohne Zugangsdaten und kostet nichts.
+name: Tests
+
+on:
+  push:
+    paths:
+      - "agent/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: uv installieren (Python-Werkzeug)
+        run: pipx install uv
+
+      - name: Abhängigkeiten installieren
+        run: uv sync --locked
+
+      - name: Tests ausführen
+        run: uv run pytest -q

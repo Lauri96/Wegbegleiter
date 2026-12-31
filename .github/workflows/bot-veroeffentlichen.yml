@@ -1,0 +1,111 @@
+# Bringt den Bot auf LiveKit Cloud (Region Frankfurt).
+#
+# Beim ersten Lauf wird der Bot angelegt und die Datei agent/livekit.toml
+# (enthält nur die Kennung des Bots, kein Geheimnis) ins Repository geschrieben.
+# Danach veröffentlicht jeder Lauf die aktuelle Version.
+#
+# Voraussetzung: drei Secrets unter Settings > Secrets and variables > Actions:
+#   LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET
+name: Bot veröffentlichen
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "agent/src/**"
+      - "agent/pyproject.toml"
+      - "agent/uv.lock"
+      - "agent/Dockerfile"
+
+concurrency:
+  group: bot-veroeffentlichen
+  cancel-in-progress: false
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      bereit: ${{ steps.zugang.outputs.bereit }}
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Sind die LiveKit-Secrets eingetragen?
+        id: zugang
+        env:
+          LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
+          LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+          LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+        run: |
+          if [ -z "$LIVEKIT_URL" ] || [ -z "$LIVEKIT_API_KEY" ] || [ -z "$LIVEKIT_API_SECRET" ]; then
+            echo "bereit=nein" >> "$GITHUB_OUTPUT"
+            echo "::warning::Die drei LiveKit-Secrets fehlen noch. Der Bot wird erst veröffentlicht, wenn sie eingetragen sind (siehe ANLEITUNG.md)."
+          else
+            echo "bereit=ja" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: uv installieren (Python-Werkzeug)
+        run: pipx install uv
+
+      - name: Tests müssen bestehen, sonst wird nichts veröffentlicht
+        run: |
+          uv sync --locked
+          uv run pytest -q
+
+  veroeffentlichen:
+    needs: pruefen
+    if: needs.pruefen.outputs.bereit == 'ja'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
+      LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+      LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Gibt es den Bot schon?
+        id: stand
+        run: |
+          if [ -f agent/livekit.toml ]; then
+            echo "neu=nein" >> "$GITHUB_OUTPUT"
+          else
+            echo "neu=ja" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bot zum ersten Mal anlegen (Frankfurt)
+        if: steps.stand.outputs.neu == 'ja'
+        uses: livekit/deploy-action@v2
+        with:
+          OPERATION: create
+          WORKING_DIRECTORY: agent
+          REGION: eu-central
+
+      - name: Kennung des Bots im Repository speichern
+        if: steps.stand.outputs.neu == 'ja'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add agent/livekit.toml
+          git commit -m "Kennung des Bots speichern (livekit.toml)"
+          git push
+
+      - name: Neue Version veröffentlichen
+        if: steps.stand.outputs.neu == 'nein'
+        uses: livekit/deploy-action@v2
+        with:
+          OPERATION: deploy
+          WORKING_DIRECTORY: agent
+
+      - name: Warten, bis der Bot läuft
+        uses: livekit/deploy-action@v2
+        with:
+          OPERATION: status-retry
+          WORKING_DIRECTORY: agent
+          TIMEOUT: 10m

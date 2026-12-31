@@ -1,0 +1,65 @@
+# Veröffentlicht den Ordner web/ über GitHub Pages (kostenlos bei öffentlichen Repositories).
+# Einmalig nötig: Settings > Pages > Source: "GitHub Actions".
+name: Web-App veröffentlichen
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      bereit: ${{ steps.stand.outputs.bereit }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Ist alles vorbereitet?
+        id: stand
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bereit=ja
+          if grep -q "DEIN-PROJEKT\|DEIN-PUBLISHABLE-KEY" web/config.js; then
+            echo "::warning::In web/config.js fehlen noch die Adresse und der publishable key des Supabase-Projekts."
+            bereit=nein
+          fi
+          if ! gh api "repos/${{ github.repository }}/pages" >/dev/null 2>&1; then
+            echo "::warning::GitHub Pages ist noch nicht eingeschaltet: Settings > Pages > Source auf 'GitHub Actions' stellen, dann diesen Ablauf erneut starten."
+            bereit=nein
+          fi
+          echo "bereit=$bereit" >> "$GITHUB_OUTPUT"
+
+  veroeffentlichen:
+    needs: pruefen
+    if: needs.pruefen.outputs.bereit == 'ja'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.seite.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+
+      - name: Seite veröffentlichen
+        id: seite
+        uses: actions/deploy-pages@v4

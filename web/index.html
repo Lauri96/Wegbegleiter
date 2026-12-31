@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <!-- Nur eigene Skripte, keine fremden Quellen, keine Inline-Skripte. -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: mediastream:; connect-src 'self' https: wss:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'">
+  <title>Wegbegleiter</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='%232c6a65'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="seite">
+    <header class="kopf">
+      <h1 class="marke">Wegbegleiter</h1>
+      <nav class="kopf-aktionen" id="kopf-aktionen" hidden>
+        <button type="button" class="knopf-text" id="knopf-einstellungen">Einstellungen</button>
+        <button type="button" class="knopf-text" id="knopf-abmelden">Abmelden</button>
+      </nav>
+    </header>
+
+    <main>
+      <!-- Laden -->
+      <section id="ansicht-laden" class="karte mittig">
+        <p class="leise">Einen Moment …</p>
+      </section>
+
+      <!-- Einrichtung fehlt -->
+      <section id="ansicht-einrichtung" class="karte" hidden>
+        <h2>Noch nicht eingerichtet</h2>
+        <p>In der Datei <code>config.js</code> fehlen die Adresse und der öffentliche Schlüssel deines Supabase-Projekts. Die Schritte stehen in der <code>ANLEITUNG.md</code>.</p>
+      </section>
+
+      <!-- Anmelden -->
+      <section id="ansicht-anmelden" class="karte" hidden>
+        <h2>Anmelden</h2>
+        <p class="leise">Der Zugang ist nur mit einer persönlichen Einladung möglich.</p>
+        <form id="formular-anmelden" novalidate>
+          <label for="feld-email">E-Mail-Adresse</label>
+          <input id="feld-email" type="email" autocomplete="username" required>
+          <label for="feld-passwort">Passwort</label>
+          <input id="feld-passwort" type="password" autocomplete="current-password" required>
+          <p class="meldung fehler" id="meldung-anmelden" role="alert" hidden></p>
+          <button type="submit" class="knopf" id="knopf-anmelden">Anmelden</button>
+        </form>
+      </section>
+
+      <!-- Einwilligung beim ersten Start -->
+      <section id="ansicht-einwilligung" class="karte" hidden>
+        <h2>Bevor es losgeht</h2>
+        <p>Wegbegleiter ist eine KI, mit der du sprechen kannst. Bitte lies das kurz durch.</p>
+        <form id="formular-einwilligung">
+          <label class="haken">
+            <input type="checkbox" required>
+            <span><strong>Ich spreche mit einer KI.</strong> Sie ist kein Mensch und keine Therapeutin. Sie ersetzt keine Psychotherapie und keine ärztliche Behandlung und kann sich irren.</span>
+          </label>
+          <label class="haken">
+            <input type="checkbox" required>
+            <span><strong>Im Notfall hilft sie nicht.</strong> Bei akuter Gefahr rufe ich den Notruf 112 an. Die TelefonSeelsorge erreiche ich kostenlos und rund um die Uhr unter 0800 111 0 111.</span>
+          </label>
+          <label class="haken">
+            <input type="checkbox" required>
+            <span><strong>So werden meine Daten verarbeitet.</strong> Was ich sage, wird zur Spracherkennung, für die Antwort und für die Sprachausgabe an externe Dienste übertragen. Die Verarbeitung ist auf Rechenzentren in der EU eingestellt, und die Anbieter speichern die Inhalte nach eigenen Angaben nicht. Es gibt keine Tonaufnahme und kein Protokoll. Kurze Notizen zum Gespräch liegen nur in diesem Browser auf diesem Gerät. Ich willige in diese Verarbeitung ein, auch soweit es um meine Gesundheit geht. Ich kann das jederzeit beenden, indem ich meine Notizen lösche und die App nicht mehr nutze.</span>
+          </label>
+          <label class="haken">
+            <input type="checkbox" required>
+            <span>Ich bin mindestens 18 Jahre alt.</span>
+          </label>
+          <button type="submit" class="knopf">Einverstanden</button>
+        </form>
+      </section>
+
+      <!-- Hauptansicht -->
+      <section id="ansicht-start" hidden>
+        <div class="buehne">
+          <div class="kreis" id="kreis" data-zustand="ruhe" aria-hidden="true">
+            <span class="kreis-ring"></span>
+          </div>
+          <p class="zustand" id="zustand" role="status" aria-live="polite">Bereit, wenn du es bist.</p>
+          <p class="dauer leise" id="dauer" hidden>00:00</p>
+
+          <div class="aktionen">
+            <button type="button" class="knopf gross" id="knopf-beginnen">Gespräch beginnen</button>
+            <button type="button" class="knopf zweitrangig" id="knopf-abbrechen" hidden>Abbrechen</button>
+            <button type="button" class="knopf zweitrangig" id="knopf-stumm" aria-pressed="false" hidden>Mikrofon stumm</button>
+            <button type="button" class="knopf gross" id="knopf-beenden" hidden>Gespräch beenden</button>
+          </div>
+          <p class="meldung fehler" id="meldung-start" role="alert" hidden></p>
+          <p class="leise klein" id="hinweis-ki">Du sprichst mit einer KI, nicht mit einem Menschen.</p>
+        </div>
+
+        <details class="karte notizen" id="bereich-notizen">
+          <summary>Meine Notizen <span class="zaehler" id="notizen-anzahl"></span></summary>
+          <p class="leise klein">Nach jedem Gespräch entsteht eine kurze Notiz. Sie liegt nur in diesem Browser auf diesem Gerät und hilft dem Wegbegleiter, beim nächsten Mal anzuknüpfen. Du kannst sie in deine Therapiesitzung mitnehmen.</p>
+          <ul class="notiz-liste" id="notiz-liste"></ul>
+          <p class="leise" id="notizen-leer">Noch keine Notizen.</p>
+          <div class="reihe">
+            <button type="button" class="knopf zweitrangig" id="knopf-exportieren">Als Textdatei speichern</button>
+            <button type="button" class="knopf-text gefahr" id="knopf-alle-loeschen">Alle löschen</button>
+          </div>
+        </details>
+      </section>
+    </main>
+
+    <footer class="fuss">
+      <p><strong>In einer akuten Krise:</strong> Notruf <a href="tel:112">112</a> · TelefonSeelsorge <a href="tel:08001110111">0800 111 0 111</a> (kostenlos, rund um die Uhr)</p>
+    </footer>
+  </div>
+
+  <!-- Einstellungen -->
+  <dialog id="dialog-einstellungen" aria-labelledby="titel-einstellungen">
+    <form method="dialog" id="formular-einstellungen">
+      <h2 id="titel-einstellungen">Einstellungen</h2>
+
+      <label for="feld-vorname">Wie soll ich dich ansprechen?</label>
+      <input id="feld-vorname" type="text" maxlength="40" autocomplete="given-name" placeholder="Vorname (freiwillig)">
+
+      <label for="feld-notfallkontakt">Mein Notfallkontakt</label>
+      <input id="feld-notfallkontakt" type="text" maxlength="140" placeholder="z. B. meine Schwester Anna, 0171 …">
+      <p class="leise klein">Wird nur genannt, wenn es dir im Gespräch sehr schlecht geht.</p>
+
+      <label class="haken">
+        <input type="checkbox" id="feld-merken">
+        <span>Notizen nach dem Gespräch in diesem Browser merken</span>
+      </label>
+
+      <details class="einklappbar">
+        <summary>Passwort ändern</summary>
+        <label for="feld-neues-passwort">Neues Passwort (mindestens 10 Zeichen)</label>
+        <input id="feld-neues-passwort" type="password" autocomplete="new-password" minlength="10">
+        <button type="button" class="knopf zweitrangig" id="knopf-passwort">Passwort speichern</button>
+        <p class="meldung" id="meldung-passwort" role="status" hidden></p>
+      </details>
+
+      <div class="reihe ende">
+        <button type="submit" class="knopf" value="speichern">Speichern</button>
+      </div>
+      <p class="leise klein">Diese Angaben bleiben in diesem Browser. Sie werden nur während eines Gesprächs an den Wegbegleiter übergeben und dort nicht gespeichert.</p>
+    </form>
+  </dialog>
+
+  <div id="ton" hidden></div>
+
+  <script src="vendor/supabase.umd.js"></script>
+  <script src="vendor/livekit-client.umd.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
