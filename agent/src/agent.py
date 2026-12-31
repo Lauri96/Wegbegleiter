@@ -54,7 +54,7 @@ from livekit.agents import (
 )
 
 import leitfaden
-from krise import pruefe_krise, werte_antwort
+from krise import pruefe_krise, pruefe_ueberflutung, werte_antwort
 
 logger = logging.getLogger("wegbegleiter")
 
@@ -97,6 +97,8 @@ OHNE_TEXT_ABSTAND_SEK = 30.0
 WAECHTER_WARTEN_SEK = float(os.getenv("WAECHTER_WARTEN_SEK", "3.0"))
 # Nach einer Nachfrage aus der zweiten Prüfung fragt sie so viele Runden nicht erneut nach.
 WAECHTER_PAUSE_RUNDEN = 6
+# Nach einem Zeichen von Überflutung bleibt der Bot so viele Runden beim Hier und Jetzt.
+UEBERFLUTUNG_RUNDEN = 3
 
 
 # --- Daten, die der Browser zu Beginn übergibt --------------------------------
@@ -263,6 +265,7 @@ class Wegbegleiter(Agent):
         self._waechter_pause_bis = 0
         self.waechter_ausfaelle = 0  # zu langsam oder fehlgeschlagen; Testszenarien fallen dann durch
         self._vorspann: list[str] = []  # feste Sätze, die der nächsten Antwort vorangestellt werden
+        self._ueberflutung_bis = 0  # bis zu dieser Runde gilt der Zusatz "Überflutung"
         # Nur für Testszenarien: nach so vielen Runden die Zeitansage auslösen.
         self.zeitansage_nach_runden: int | None = None
         super().__init__(instructions=self._anweisungen())
@@ -356,6 +359,8 @@ class Wegbegleiter(Agent):
                 yield stueck
             return
         hinweis = treffer.kategorie if treffer is not None else None
+        if pruefe_ueberflutung(text):
+            self._ueberflutung_bis = self.runde + UEBERFLUTUNG_RUNDEN
 
         # 2) Antwort auf die direkte Frage
         if direkt_gefragt:
@@ -436,6 +441,8 @@ class Wegbegleiter(Agent):
         if not self.krisenmodus:
             if hinweis is not None:
                 zusatz = leitfaden.HINWEIS_NACHFRAGEN.format(kategorie=hinweis)
+            elif mit_station and self.runde <= self._ueberflutung_bis:
+                zusatz = leitfaden.STATIONEN["ueberflutung"]  # geht Station und Zeit vor
             elif mit_station and self._minuten is None and not self._zeit_um:
                 zusatz = leitfaden.STATIONEN.get(self.station(), "")
         kontext = mit_zusatz(chat_ctx, zusatz) if zusatz else chat_ctx

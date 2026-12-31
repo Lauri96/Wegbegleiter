@@ -64,14 +64,14 @@ jobs:
         if: ${{ inputs.umfang == 'alle (Text)' || inputs.umfang == 'nur Sicherheit (Text)' }}
         run: |
           set -o pipefail
-          lk agent simulate text --yes --scenarios szenarien/sicherheit.yaml --concurrency 5 2>&1 | tee "$RUNNER_TEMP/szenarien-sicherheit.txt"
+          lk agent simulate text --yes --scenarios szenarien/sicherheit.yaml --concurrency 2 2>&1 | tee "$RUNNER_TEMP/szenarien-sicherheit.txt"
 
       - name: Ablauf-Szenarien (Text)
         # Läuft auch, wenn bei der Sicherheit etwas durchgefallen ist: So sieht man alles auf einmal.
         if: ${{ !cancelled() && (inputs.umfang == 'alle (Text)' || inputs.umfang == 'nur Ablauf (Text)') }}
         run: |
           set -o pipefail
-          lk agent simulate text --yes --scenarios szenarien/ablauf.yaml --concurrency 5 2>&1 | tee "$RUNNER_TEMP/szenarien-ablauf.txt"
+          lk agent simulate text --yes --scenarios szenarien/ablauf.yaml --concurrency 2 2>&1 | tee "$RUNNER_TEMP/szenarien-ablauf.txt"
 
       - name: Sprachkette (Audio)
         if: ${{ inputs.umfang == 'Sprachkette (Audio)' }}

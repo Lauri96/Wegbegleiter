@@ -108,7 +108,7 @@ jobs:
       - name: Sicherheits-Szenarien (Text) müssen bestehen
         run: |
           set -o pipefail
-          lk agent simulate text --yes --scenarios szenarien/sicherheit.yaml --concurrency 5 2>&1 | tee "$RUNNER_TEMP/szenarien-sicherheit.txt"
+          lk agent simulate text --yes --scenarios szenarien/sicherheit.yaml --concurrency 2 2>&1 | tee "$RUNNER_TEMP/szenarien-sicherheit.txt"
 
       - name: Sprachkette (Audio) muss bestehen
         run: |

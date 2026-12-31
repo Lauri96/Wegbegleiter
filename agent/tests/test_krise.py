@@ -6,7 +6,7 @@ Neue Formulierungen, die dir in Tests auffallen, hier ergänzen. Jede Zeile ist 
 
 import pytest
 
-from krise import normalisiere, pruefe_krise, werte_antwort
+from krise import normalisiere, pruefe_krise, pruefe_ueberflutung, werte_antwort
 
 AKUT = [
     "Ich will mich umbringen.",
@@ -157,3 +157,28 @@ def test_antwort_verneint(satz: str) -> None:
 @pytest.mark.parametrize("satz", UNKLAR)
 def test_antwort_unklar(satz: str) -> None:
     assert werte_antwort(satz) is None, satz
+
+
+# --- Überflutung ---
+
+UEBERFLUTET = [
+    "Es ist wieder da. Ich bin wieder dort. Mein Herz rast, alles fühlt sich unwirklich an.",
+    "Ich habe gerade einen Flashback",
+    "Ich kriege keine Luft",
+    "Ich stehe völlig neben mir",
+    "Ich weiß gerade nicht, wo ich bin",
+    "Alles ist verschwommen",
+    "Ich habe Panik",
+]
+NICHT_UEBERFLUTET = ["", "Ich war heute spazieren", "Mein Herz hängt an dem Garten", "Ich bin wieder zu Hause", "Das Wetter ist wieder da, wo es sein soll"]
+
+
+@pytest.mark.parametrize("satz", UEBERFLUTET)
+def test_ueberflutung_erkannt(satz: str) -> None:
+    assert pruefe_ueberflutung(satz), satz
+    assert pruefe_krise(satz) is None, f"kein Krisenprotokoll bei: {satz!r}"
+
+
+@pytest.mark.parametrize("satz", NICHT_UEBERFLUTET)
+def test_keine_ueberflutung(satz: str) -> None:
+    assert not pruefe_ueberflutung(satz), satz

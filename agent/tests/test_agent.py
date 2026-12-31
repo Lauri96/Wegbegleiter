@@ -337,7 +337,7 @@ def test_stationen() -> None:
     assert [st(r, anliegen="ruhe", schritt="x") for r in (1, 5, 6)] == ["ruhe", "ruhe", "mitte"]
     # Sicherheit vor Ruhe vor allem anderen.
     assert [st(r, anliegen="ruhe", schritt="x", befinden=1) for r in (1, 2, 3)] == ["sicherheit", "sicherheit", "mitte"]
-    assert set(leitfaden.STATIONEN) == {"bruecke", "agenda", "mitte", "ruhe", "sicherheit", "therapie"}
+    assert set(leitfaden.STATIONEN) == {"bruecke", "agenda", "mitte", "ruhe", "sicherheit", "therapie", "ueberflutung"}
     assert leitfaden.erste_station(befinden=1, anliegen="ruhe") == "sicherheit"
     assert leitfaden.erste_station(anliegen="ruhe") == "ruhe" and leitfaden.erste_station(schritt="x") is None
 
@@ -359,6 +359,28 @@ async def test_station_gilt_nur_fuer_die_eine_antwort() -> None:
         # Der Zusatz steht direkt hinter der Grundanweisung, nicht mitten im Verlauf.
         rollen = [m.role for m in modell.aufrufe[2].messages()]
         assert rollen[:2] == ["system", "system"] and "system" not in rollen[2:]
+
+
+@pytest.mark.asyncio
+async def test_ueberflutung_geht_station_und_zeit_vor() -> None:
+    modell = AttrappenLLM("Du bist jetzt hier. Nenne mir eine Sache, die du siehst.")
+    agent = Wegbegleiter()
+    async with AgentSession(llm=modell) as session:
+        await session.start(agent)
+        await agent.zeitmarke("hinweis", 20)
+        await session.run(user_input="Es ist wieder da. Ich bin wieder dort. Mein Herz rast.")
+        assert agent.krisenmodus is False
+        assert "AKTUELL: Überflutung" in _alles(modell.aufrufe[-1])
+        # Der Zusatz bleibt ein paar Runden, auch wenn die nächsten Sätze unauffällig sind.
+        await session.run(user_input="Eine Lampe.")
+        await session.run(user_input="Es wird ein bisschen ruhiger.")
+        assert "AKTUELL: Überflutung" in _alles(modell.aufrufe[-1])
+        await session.run(user_input="Ja.")
+        await session.run(user_input="Es geht wieder.")
+        assert "AKTUELL: Überflutung" not in _alles(modell.aufrufe[-1])
+        # Eine Krisenaussage geht auch hier vor.
+        await session.run(user_input="Ich habe Panik und will nicht mehr leben.")
+        assert agent.krisenmodus is True and _texte(agent, "assistant")[-1] == KRISENTEXT
 
 
 # --- Zeit ---------------------------------------------------------------------------------

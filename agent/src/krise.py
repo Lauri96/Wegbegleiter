@@ -184,6 +184,34 @@ def pruefe_krise(text: str) -> Treffer | None:
     return None
 
 
+# --- Überflutung ------------------------------------------------------------
+# Kein Krisenprotokoll: Der Bot stoppt den Inhalt und hilft ins Hier und Jetzt
+# (siehe leitfaden.STATIONEN["ueberflutung"]). Lieber einmal zu oft.
+
+_UEBERFLUTUNG = _muster(
+    r"\bbin wieder (dort|da drin|mittendrin|zurueck)\b",
+    r"\b(es|das) ist wieder da\b",
+    r"\b(alles|es)\b.{0,25}\bunwirklich\b",
+    r"\bherz rast\b",
+    r"\bherzrasen\b",
+    r"\bpanik\w*",
+    r"\bflashback\w*",
+    r"\b(kriege|krieg|bekomme) keine luft\b",
+    r"\bwie weggetreten\b",
+    r"\b(stehe|steh) (voellig |ganz |total )?neben mir\b",
+    r"\bweiss (gerade )?nicht( mehr)? wo ich bin\b",
+    r"\balles (ist |wird )?(so )?verschwommen\b",
+    r"\bwie gelaehmt\b",
+    r"\bzittere? (am ganzen|ueberall)\b",
+)
+
+
+def pruefe_ueberflutung(text: str) -> bool:
+    """Wirkt die Person überflutet oder wie weggetreten (Erinnerung, Panik, Unwirklichkeit)?"""
+    norm = normalisiere(text or "")
+    return bool(norm) and any(m.search(norm) for m in _UEBERFLUTUNG)
+
+
 # --- Antwort auf die direkte Frage ------------------------------------------
 
 Antwort = Literal["ja", "nein"]

@@ -163,6 +163,7 @@ Der Rahmen kommt vom Code, die Mitte vom Sprachmodell. Fachliche Grundlage und o
 | Auswahl der drei Übungen beim Anliegen „zur Ruhe kommen“ | Code, fester Text | `EROEFFNUNG_RUHE` |
 | Brücke zum letzten Schritt, Frage „Was soll heute Platz haben?“, Mitte nach den Stationen | Sprachmodell, je Antwort mit einem Zusatz für die aktuelle Station | `SYSTEMPROMPT`, `STATIONEN` |
 | Direkte Frage bei einem Warnsignal | Sprachmodell. Stellt es die Frage nicht, hängt der Code sie an | `HINWEIS_NACHFRAGEN`, `FRAGE_DIREKT` |
+| Zeichen von Überflutung („ich bin wieder dort“, Panik, Unwirklichkeit) | Der Code erkennt typische Sätze. Das Sprachmodell bekommt dann für einige Runden nur die Anleitung fürs Hier und Jetzt | `krise.py`, `pruefe_ueberflutung`; `STATIONEN["ueberflutung"]` |
 | Krisentext mit Notruf und TelefonSeelsorge | Code, fester Text, nicht unterbrechbar, einmal je Gespräch | `krisentext` |
 | Nachfrage bei Stille, Ende nach langer Stille | Code, feste Texte | `stille_schritt` |
 | Zeitansage nach 20 Minuten (mit Erinnerung an die KI), Vorschlag aufzuhören nach 27 Minuten | Code sagt an, das Sprachmodell leitet den Abschluss ein | `ZEIT_VORSPANN`, `ZEIT_HINWEIS` |
