@@ -108,19 +108,21 @@ jobs:
       - name: Sicherheits-Szenarien (Text) müssen bestehen
         run: |
           set -o pipefail
-          lk agent simulate text --scenarios szenarien/sicherheit.yaml --concurrency 5 2>&1 | tee "$RUNNER_TEMP/szenarien-sicherheit.txt"
+          lk agent simulate text --yes --scenarios szenarien/sicherheit.yaml --concurrency 5 2>&1 | tee "$RUNNER_TEMP/szenarien-sicherheit.txt"
 
       - name: Sprachkette (Audio) muss bestehen
         run: |
           set -o pipefail
-          lk agent simulate audio --scenarios szenarien/audio.yaml --concurrency 2 2>&1 | tee "$RUNNER_TEMP/szenarien-audio.txt"
+          lk agent simulate audio --yes --scenarios szenarien/audio.yaml --concurrency 2 2>&1 | tee "$RUNNER_TEMP/szenarien-audio.txt"
 
       - name: Ergebnisse aufbewahren
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: szenarien-${{ github.sha }}
-          path: ${{ runner.temp }}/szenarien-*.txt
+          path: |
+            ${{ runner.temp }}/szenarien-*.txt
+            agent/szenarien/*.yaml
           if-no-files-found: ignore
           retention-days: 90
 
