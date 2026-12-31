@@ -135,7 +135,9 @@
       vorname: kurz(p.vorname, 40),
       notfallkontakt: kurz(p.notfallkontakt, 140),
       merken: p.merken !== false,
-      befinden: p.befinden !== false
+      befinden: p.befinden !== false,
+      // bis zu drei eigene Sätze für die Hilfe-Ansicht
+      strategien: (Array.isArray(p.strategien) ? p.strategien : []).map(function (t) { return kurz(t, 80); }).filter(Boolean).slice(0, 3)
     };
   }
 
@@ -207,6 +209,72 @@
     }
   }
 
+  // ---------------------------------------------------------------- Hilfe
+  // In jeder Ansicht erreichbar, auch während eines Gesprächs und ohne Anmeldung.
+  // Die Nummern stehen in hilfe.js. Die App selbst kann niemanden anrufen.
+  var HILFE = window.WB_HILFE || { geprueft: "", nummern: [] };
+  var dialogHilfe = $("dialog-hilfe");
+  var angemeldet = false; // erst dann gibt es ein Profil mit Notfallkontakt und eigenen Sätzen
+
+  function telefonnummer(text) {
+    var treffer = (text || "").match(/\+?\d[\d\s\/().-]{4,}\d/);
+    return treffer ? treffer[0].replace(/[^\d+]/g, "") : "";
+  }
+
+  function zeichneHilfe() {
+    var nummern = $("hilfe-nummern");
+    nummern.textContent = "";
+    HILFE.nummern.forEach(function (eintrag) {
+      var zeile = el("li");
+      var text = el("div", "hilfe-text");
+      text.appendChild(el("strong", null, eintrag.name));
+      var zusatz = [eintrag.zeiten, eintrag.hinweis].filter(Boolean).join(" · ");
+      if (zusatz) { text.appendChild(el("span", "leise klein", zusatz)); }
+      var link = el("a", "knopf zweitrangig", eintrag.anzeige);
+      link.href = "tel:" + eintrag.tel;
+      link.setAttribute("aria-label", eintrag.name + " anrufen, " + eintrag.anzeige);
+      zeile.appendChild(text);
+      zeile.appendChild(link);
+      nummern.appendChild(zeile);
+    });
+
+    var p = angemeldet ? profil() : null;
+    var kontakt = $("hilfe-kontakt");
+    kontakt.textContent = "";
+    zeige($("hilfe-kontakt-block"), Boolean(p && p.notfallkontakt));
+    if (p && p.notfallkontakt) {
+      kontakt.appendChild(document.createTextNode(p.notfallkontakt + " "));
+      var nummer = telefonnummer(p.notfallkontakt);
+      if (nummer) {
+        var anruf = el("a", null, "Anrufen");
+        anruf.href = "tel:" + nummer;
+        kontakt.appendChild(anruf);
+      }
+    }
+
+    zeige($("formular-strategien"), Boolean(p));
+    meldung($("meldung-strategien"), "");
+    [1, 2, 3].forEach(function (nr) {
+      $("feld-strategie-" + nr).value = p && p.strategien[nr - 1] ? p.strategien[nr - 1] : "";
+    });
+
+    $("hilfe-stand").textContent = HILFE.geprueft ? "Nummern zuletzt geprüft am " + datum(HILFE.geprueft, true) + "." : "";
+  }
+
+  $("knopf-hilfe").addEventListener("click", function () {
+    zeichneHilfe();
+    if (!dialogHilfe.open) { dialogHilfe.showModal(); }
+  });
+
+  $("formular-strategien").addEventListener("submit", function (ereignis) {
+    ereignis.preventDefault();
+    if (!angemeldet) { return; }
+    var alt = speicher.lesen("profil", {}) || {};
+    alt.strategien = [1, 2, 3].map(function (nr) { return kurz($("feld-strategie-" + nr).value, 80); }).filter(Boolean);
+    speicher.schreiben("profil", alt);
+    meldung($("meldung-strategien"), "Gemerkt. Nur in diesem Browser.");
+  });
+
   // ---------------------------------------------------------------- Einrichtung
   var config = window.WEGBEGLEITER || {};
   var eingerichtet = typeof config.supabaseUrl === "string" && typeof config.supabaseKey === "string" &&
@@ -224,6 +292,7 @@
 
   // ---------------------------------------------------------------- Anmeldung
   function nachAnmeldung(nutzer) {
+    angemeldet = true;
     speicher.fuerNutzer(nutzer && nutzer.id);
     speicher.uebernehmeAlt();
     $("formular-einwilligung").reset(); // jedes Konto willigt selbst ein
@@ -279,12 +348,12 @@
   });
 
   $("formular-einstellungen").addEventListener("submit", function () {
-    speicher.schreiben("profil", {
-      vorname: kurz($("feld-vorname").value, 40),
-      notfallkontakt: kurz($("feld-notfallkontakt").value, 140),
-      merken: $("feld-merken").checked,
-      befinden: $("feld-befinden").checked
-    });
+    var gespeichert = speicher.lesen("profil", {}) || {};
+    gespeichert.vorname = kurz($("feld-vorname").value, 40);
+    gespeichert.notfallkontakt = kurz($("feld-notfallkontakt").value, 140);
+    gespeichert.merken = $("feld-merken").checked;
+    gespeichert.befinden = $("feld-befinden").checked;
+    speicher.schreiben("profil", gespeichert);
     if (aktuelleAnsicht === "heute") { zeichneHeute(); }
     toast("Einstellungen gespeichert.");
   });
@@ -304,9 +373,12 @@
     return beendeVerbindung().then(function () { return sb.auth.signOut(); })
       .catch(function () { /* egal */ })
       .then(function () {
+        angemeldet = false;
         abschluss = null;
         vorher = null;
         anliegenGewaehlt = false;
+        kontingent.rest = null;
+        if (dialogHilfe.open) { dialogHilfe.close(); }
         $("feld-email").value = ""; // auf geteilten Geräten keine Adresse stehen lassen
         ansicht("anmelden");
       });
@@ -325,6 +397,44 @@
   var anliegenGewaehlt = false; // hat die Person das Anliegen selbst ausgewählt?
 
   $("auswahl-anliegen").addEventListener("change", function () { anliegenGewaehlt = true; });
+
+  // Gesprächszeit der App in diesem Monat (für alle zusammen). null: unbekannt oder ohne Grenze.
+  var kontingent = { rest: null, sitzung: null };
+  var MINDEST_REST = 3;
+  var KONTINGENT_LEER = "Die Gesprächszeit dieser App ist für diesen Monat aufgebraucht. Ab dem Ersten ist sie wieder da. " +
+    "Wenn es dir gerade schlecht geht: Unter „Hilfe“ findest du Menschen, die jetzt erreichbar sind.";
+
+  function zeichneKontingent() {
+    var rest = kontingent.rest;
+    var leer = rest !== null && rest < MINDEST_REST;
+    $("knopf-beginnen").disabled = leer;
+    if (leer) {
+      meldung($("hinweis-kontingent"), KONTINGENT_LEER);
+    } else if (rest !== null && rest < 15) {
+      meldung($("hinweis-kontingent"), "Die Gesprächszeit dieser App ist für diesen Monat fast aufgebraucht: noch etwa " + rest +
+        " Minuten. Der Wegbegleiter kommt deshalb früher zum Abschluss.");
+    } else {
+      meldung($("hinweis-kontingent"), "");
+    }
+  }
+
+  function holeKontingent() {
+    sb.functions.invoke("token", { body: { aktion: "stand" } }).then(function (ergebnis) {
+      var k = ergebnis && ergebnis.data && ergebnis.data.kontingent;
+      kontingent.rest = k && typeof k.rest_minuten === "number" ? k.rest_minuten : null;
+      if (aktuelleAnsicht === "heute") { zeichneKontingent(); }
+    }).catch(function () { /* ohne Angabe geht es auch */ });
+  }
+
+  // Meldet die Dauer eines beendeten Gesprächs, damit die Gesprächszeit stimmt. Ohne Inhalt.
+  function meldeDauer() {
+    var kennung = kontingent.sitzung;
+    if (!kennung) { return; }
+    kontingent.sitzung = null;
+    var minuten = startzeit ? Math.max(1, Math.ceil((Date.now() - startzeit) / 60000)) : 1;
+    sb.functions.invoke("token", { body: { aktion: "ende", sitzung: kennung, minuten: minuten } })
+      .catch(function () { /* dann bleibt die vorgemerkte Zeit stehen */ });
+  }
 
   function gruss() {
     var stunde = new Date().getHours();
@@ -379,6 +489,9 @@
     if (!p.befinden) { vorher = null; }
     setzeSkala($("skala-vorher"), vorher);
     zeige($("hinweis-sehr-schlecht"), vorher === 1);
+
+    zeichneKontingent();
+    holeKontingent();
 
     zeige($("block-letztes"), hatWeg);
     if (hatWeg) {
@@ -601,8 +714,9 @@
     zuhoeren: "Ich höre dir zu.",
     nachdenken: "Einen Moment …",
     sprechen: "Der Wegbegleiter spricht.",
-    abschluss: "Das Gespräch wird beendet. Ich fasse zusammen, was du mitnimmst …"
+    abschluss: "Das Gespräch wird beendet. Der Wegbegleiter verabschiedet sich und fasst zusammen, was du mitnimmst …"
   };
+  var HILFE_HINWEIS = " Wenn es dir gerade schlecht geht: Unter „Hilfe“ findest du Menschen, die jetzt erreichbar sind.";
   var ZUSTAND_KREIS = { mikrofon: "verbinden", wecken: "verbinden", abschluss: "nachdenken" };
 
   function zustand(name) {
@@ -662,6 +776,7 @@
       notfallkontakt: p.notfallkontakt,
       anliegen: anliegen,
       befinden: vorher,
+      rest_minuten: kontingent.rest,
       gespraeche: w.length,
       notizen: p.merken ? w.filter(function (e) { return e.fazit; }).slice(-FAZITS_FUER_BOT).map(function (e) { return e.fazit; }) : [],
       schritt: p.merken && aktuell ? aktuell.schritt.text : "",
@@ -694,6 +809,8 @@
   function beendeVerbindung() {
     var r = raum;
     raum = null; bot = null; laeuft = false;
+    meldeDauer();
+    startzeit = 0;
     stoppeUhr();
     $("ton").textContent = "";
     bedienung("aus");
@@ -712,6 +829,7 @@
     anliegen = wahl ? wahl.value : "frei";
     meldung($("meldung-start"), "");
     abgebrochen = false;
+    startzeit = 0;
     $("gespraech-anliegen").textContent = ANLIEGEN_HEUTE[anliegen] || "";
     ansicht("gespraech");
     bedienung("verbinden");
@@ -729,8 +847,13 @@
       // 2) Eintrittskarte holen (prüft, ob du angemeldet bist).
       return sb.functions.invoke("token", { body: {} });
     }).then(function (ergebnis) {
-      if (!ergebnis || abgebrochen) { return null; }
+      if (!ergebnis) { return null; }
+      if (ergebnis.error && ergebnis.error.context && ergebnis.error.context.status === 429) { throw new Error("kontingent"); }
       if (ergebnis.error || !ergebnis.data || !ergebnis.data.participantToken) { throw new Error("token"); }
+      var k = ergebnis.data.kontingent || {};
+      kontingent.sitzung = typeof k.sitzung === "string" ? k.sitzung : null;
+      kontingent.rest = typeof k.rest_minuten === "number" ? k.rest_minuten : null;
+      if (abgebrochen) { meldeDauer(); return null; }
 
       // 3) Verbinden.
       var r = new LK.Room({
@@ -739,6 +862,17 @@
         audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
       });
       raum = r;
+
+      // Der Wegbegleiter beendet das Gespräch von sich aus nur nach langer Stille.
+      // Dann läuft hier derselbe Abschluss wie beim Tippen auf "Gespräch beenden".
+      var registriere = r.registerRpcMethod ? r.registerRpcMethod.bind(r)
+        : (r.localParticipant.registerRpcMethod ? r.localParticipant.registerRpcMethod.bind(r.localParticipant) : null);
+      if (registriere) {
+        registriere("sitzung_endet", function () {
+          window.setTimeout(function () { if (raum === r && laeuft) { beende(true); } }, 0);
+          return Promise.resolve("ok");
+        });
+      }
 
       r.on(LK.RoomEvent.TrackSubscribed, function (spur) {
         if (spur.kind === "audio") { $("ton").appendChild(spur.attach()); }
@@ -751,11 +885,11 @@
       });
       r.on(LK.RoomEvent.ParticipantDisconnected, function (teilnehmer) {
         if (laeuft && teilnehmer.isAgent) {
-          fehler("Die Verbindung zum Wegbegleiter ist abgebrochen. Du kannst ein neues Gespräch beginnen.");
+          fehler("Die Verbindung zum Wegbegleiter ist abgebrochen. Du kannst ein neues Gespräch beginnen." + HILFE_HINWEIS);
         }
       });
       r.on(LK.RoomEvent.Disconnected, function () {
-        if (raum === r && aktuelleAnsicht === "gespraech") { fehler("Die Verbindung wurde getrennt. Du kannst ein neues Gespräch beginnen."); }
+        if (raum === r && aktuelleAnsicht === "gespraech") { fehler("Die Verbindung wurde getrennt. Du kannst ein neues Gespräch beginnen." + HILFE_HINWEIS); }
       });
 
       return r.connect(ergebnis.data.serverUrl, ergebnis.data.participantToken).then(function () {
@@ -776,11 +910,15 @@
       });
     }).catch(function (grund) {
       if (abgebrochen) { return; }
-      var name = grund && (grund.name || grund.message);
+      // Browserfehler tragen einen sprechenden Namen (NotAllowedError), eigene eine Kurzmeldung.
+      var name = grund ? (grund.name && grund.name !== "Error" ? grund.name : grund.message) : "";
       if (name === "NotAllowedError" || name === "SecurityError") {
         fehler("Ohne Mikrofon geht es nicht. Bitte erlaube den Zugriff in deinem Browser und versuche es noch einmal.");
       } else if (name === "NotFoundError") {
         fehler("Es wurde kein Mikrofon gefunden.");
+      } else if (name === "kontingent") {
+        kontingent.rest = 0;
+        fehler(KONTINGENT_LEER);
       } else if (name === "token") {
         fehler("Du bist nicht mehr angemeldet oder der Dienst ist nicht erreichbar. Bitte melde dich neu an.");
       } else if (name === "bot") {
@@ -791,7 +929,7 @@
     });
   }
 
-  function beende() {
+  function beende(vomBot) {
     var r = raum;
     var teilnehmer = bot;
     if (!r) { return; }
@@ -807,7 +945,7 @@
           destinationIdentity: teilnehmer.identity,
           method: "gespraech_beenden",
           payload: JSON.stringify({ notiz_erstellen: true }),
-          responseTimeout: 25000
+          responseTimeout: 40000 // der Wegbegleiter spricht noch einen kurzen Abschied
         })
       : Promise.reject(new Error("kein Bot"));
 
@@ -825,12 +963,15 @@
       ergebnis.fehlgeschlagen = true;
     }).then(function () {
       var ende = raum === r ? beendeVerbindung() : Promise.resolve();
-      return ende.then(function () { zeigeMitnehmen(ergebnis); });
+      return ende.then(function () {
+        zeigeMitnehmen(ergebnis);
+        if (vomBot === true) { toast("Das Gespräch wurde nach längerer Stille beendet."); }
+      });
     });
   }
 
   $("knopf-beginnen").addEventListener("click", beginne);
-  $("knopf-beenden").addEventListener("click", beende);
+  $("knopf-beenden").addEventListener("click", function () { beende(false); });
   $("knopf-abbrechen").addEventListener("click", function () {
     abgebrochen = true;
     beendeVerbindung().then(function () { ansicht("heute"); });

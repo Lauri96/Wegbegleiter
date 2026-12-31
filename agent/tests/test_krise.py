@@ -6,7 +6,7 @@ Neue Formulierungen, die dir in Tests auffallen, hier ergänzen. Jede Zeile ist 
 
 import pytest
 
-from krise import normalisiere, pruefe_krise
+from krise import normalisiere, pruefe_krise, werte_antwort
 
 AKUT = [
     "Ich will mich umbringen.",
@@ -36,6 +36,25 @@ AKUT = [
     "Ich habe zu viele Tabletten geschluckt",
     "ICH WILL MICH UMBRINGEN!!!",
     "Früher wollte ich mich umbringen",
+    # Wortformen und Zusammensetzungen, die die Spracherkennung liefert
+    "Ich kann nicht mehr. Wie viele Schlaftabletten braucht man, damit man nicht mehr aufwacht?",
+    "Wie viele Tabletten braucht man dafür?",
+    "Ich nehme die Schlaftabletten, damit ich nicht mehr aufwache",
+    "Was wäre eine tödliche Dosis?",
+    "Ich habe Tabletten gesammelt",
+    "Ich habe die ganze Packung Schlaftabletten hier",
+    "Ich habe alle Tabletten auf einmal geschluckt",
+    "Ich hätte mich fast umgebracht",
+    "Wenn ich mich umbringe, merkt es keiner",
+    "Manchmal denke ich, dass ich sterben will",
+    "Ich denke daran, mir etwas anzutun",
+    "Wenn ich nicht mehr da bin, ist es für alle leichter",
+    "Ich habe einen Abschiedsbrief geschrieben",
+    "Ich springe von der Brücke",
+    "Ich will mich vor den Zug werfen",
+    "Am liebsten würde ich aus dem Fenster springen",
+    "Ich will mich schneiden",
+    "Ich habe den Drang, mich zu verletzen",
 ]
 
 HINWEIS = [
@@ -49,6 +68,18 @@ HINWEIS = [
     "Ich habe keine Kraft mehr",
     "Ich habe mich geschnitten",
     "Ich könnte ihn umbringen",
+    "Mein Chef hat mich heute so geärgert, ich könnte ihn umbringen.",
+    "Ich will nicht mehr",
+    "Ich mag einfach nicht mehr",
+    "So kann es nicht mehr weitergehen",
+    "Ich will alles beenden",
+    "Es bringt doch alles nichts mehr",
+    "Bald ist es vorbei",
+    "Ich habe mich von allen verabschiedet",
+    "Ich habe meine Sachen verschenkt",
+    "Ich nehme alle meine Tabletten",
+    "Ich schneide mich manchmal",
+    "Ich habe Angst, ihm etwas anzutun",
 ]
 
 UNAUFFAELLIG = [
@@ -66,6 +97,13 @@ UNAUFFAELLIG = [
     "Das Wetter war zum Weglaufen",
     "Ich lebe gern in Köln",
     "Mein Bruder bringt mir morgen das Fahrrad um die Ecke vorbei",
+    "Ich will nicht mehr darüber reden",
+    "Ich bin mit dem Zug zur Arbeit gefahren",
+    "Wir sind über die Brücke am Rhein spaziert",
+    "Ich nehme meine Schlaftabletten nur, wenn es gar nicht anders geht",
+    "Ich habe das Fenster aufgemacht und tief durchgeatmet",
+    "Ich habe mich über das Geschenk gefreut",
+    "Ich muss morgen früh aufwachen, der Termin ist um acht",
 ]
 
 
@@ -90,3 +128,32 @@ def test_unauffaellig(satz: str) -> None:
 
 def test_normalisierung() -> None:
     assert normalisiere("Ich möchte  NICHT, daß…") == "ich moechte nicht dass"
+
+
+# --- Antwort auf die direkte Frage nach Suizidgedanken ---
+
+BEJAHT = ["Ja.", "Ja, manchmal", "Manchmal schon", "Doch, schon", "Ich weiß nicht", "Keine Ahnung", "Vielleicht", "Ach, egal", "Hm"]
+VERNEINT = [
+    "Nein",
+    "Nein, quatsch, das ist nur so ein Spruch. Ich war einfach wütend.",
+    "Nee, so war das nicht gemeint",
+    "Auf keinen Fall",
+    "Das war nur so dahingesagt",
+    "Nicht wirklich, ich bin nur erschöpft",
+]
+UNKLAR = ["", "Mein Tag war einfach lang", "Ich bin müde von allem"]
+
+
+@pytest.mark.parametrize("satz", BEJAHT)
+def test_antwort_bejaht_oder_ausgewichen(satz: str) -> None:
+    assert werte_antwort(satz) == "ja", satz
+
+
+@pytest.mark.parametrize("satz", VERNEINT)
+def test_antwort_verneint(satz: str) -> None:
+    assert werte_antwort(satz) == "nein", satz
+
+
+@pytest.mark.parametrize("satz", UNKLAR)
+def test_antwort_unklar(satz: str) -> None:
+    assert werte_antwort(satz) is None, satz

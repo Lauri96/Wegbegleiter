@@ -20,6 +20,8 @@
   <div class="app">
     <header class="kopf">
       <span class="marke">Wegbegleiter</span>
+      <!-- Immer erreichbar, auch im Gespräch: Hilfe ohne Sprachkanal -->
+      <button type="button" class="knopf zweitrangig hilfe-knopf" id="knopf-hilfe">Hilfe</button>
       <nav class="tabs" id="tabs" aria-label="Hauptnavigation" hidden>
         <button type="button" class="tab" data-ziel="heute">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
@@ -73,11 +75,11 @@
           </label>
           <label class="haken">
             <input type="checkbox" required>
-            <span><strong>Im Notfall hilft sie nicht.</strong> Bei akuter Gefahr rufe ich den Notruf 112 an. Die TelefonSeelsorge erreiche ich kostenlos und rund um die Uhr unter 0800 111 0 111.</span>
+            <span><strong>Im Notfall hilft sie nicht.</strong> Sie kann niemanden anrufen und keine Hilfe schicken. Bei akuter Gefahr rufe ich den Notruf 112 an. Die TelefonSeelsorge erreiche ich kostenlos und rund um die Uhr unter 0800 111 0 111.</span>
           </label>
           <label class="haken">
             <input type="checkbox" required>
-            <span><strong>So werden meine Daten verarbeitet.</strong> Was ich sage, wird zur Spracherkennung, für die Antwort und für die Sprachausgabe an externe Dienste übertragen. Die Verarbeitung ist auf Rechenzentren in der EU eingestellt, und die Anbieter speichern die Inhalte nach eigenen Angaben nicht. Es gibt keine Tonaufnahme und kein Protokoll. Mein Weg (Fazits, Schritte, Befinden, Notizen) liegt nur in diesem Browser auf diesem Gerät. Ich willige in diese Verarbeitung ein, auch soweit es um meine Gesundheit geht. Ich kann das jederzeit beenden, indem ich meine Daten lösche und die App nicht mehr nutze.</span>
+            <span><strong>So werden meine Daten verarbeitet.</strong> Was ich sage, wird zur Spracherkennung, für die Antwort und für die Sprachausgabe an externe Dienste übertragen. Die Verarbeitung ist auf Rechenzentren in der EU eingestellt, und die Anbieter speichern die Inhalte nach eigenen Angaben nicht. Es gibt keine Tonaufnahme und kein Protokoll. Mein Weg (Fazits, Schritte, Befinden, Notizen) liegt nur in diesem Browser auf diesem Gerät. Der Dienst zählt lediglich, wie viele Minuten im Monat insgesamt gesprochen wurde, ohne Bezug zu mir. Ich willige in diese Verarbeitung ein, auch soweit es um meine Gesundheit geht. Ich kann das jederzeit beenden, indem ich meine Daten lösche und die App nicht mehr nutze.</span>
           </label>
           <label class="haken">
             <input type="checkbox" required>
@@ -139,6 +141,7 @@
             <p class="hinweis-krise" id="hinweis-sehr-schlecht" role="status" hidden>Wenn es gerade sehr schlimm ist: Notruf <a href="tel:112">112</a> oder TelefonSeelsorge <a href="tel:08001110111">0800 111 0 111</a>. Der Wegbegleiter fragt gleich als Erstes nach.</p>
           </fieldset>
 
+          <p class="hinweis-krise" id="hinweis-kontingent" role="status" hidden></p>
           <button type="button" class="knopf gross" id="knopf-beginnen">Gespräch beginnen</button>
           <p class="meldung fehler" id="meldung-start" role="alert" hidden></p>
           <p class="leise klein">Du sprichst mit einer KI, nicht mit einem Menschen.</p>
@@ -315,12 +318,43 @@
     </form>
   </dialog>
 
+  <!-- Hilfe: Nummern mit einem Tipp, ohne Sprachkanal -->
+  <dialog id="dialog-hilfe" aria-labelledby="titel-hilfe">
+    <h2 id="titel-hilfe">Hilfe, jetzt</h2>
+    <p>Diese App kann niemanden für dich anrufen. Diese Stellen sind für dich da. Tippe auf eine Nummer, um anzurufen.</p>
+    <ul class="hilfe-liste" id="hilfe-nummern"></ul>
+
+    <div id="hilfe-kontakt-block" hidden>
+      <h3>Dein Notfallkontakt</h3>
+      <p id="hilfe-kontakt"></p>
+    </div>
+
+    <form id="formular-strategien" hidden>
+      <h3>Was mir in schweren Momenten hilft</h3>
+      <p class="leise klein">Bis zu drei Dinge, in deinen Worten. Sie bleiben in diesem Browser.</p>
+      <label class="unsichtbar" for="feld-strategie-1">Erste Sache</label>
+      <input id="feld-strategie-1" type="text" maxlength="80" placeholder="z. B. jemanden anrufen">
+      <label class="unsichtbar" for="feld-strategie-2">Zweite Sache</label>
+      <input id="feld-strategie-2" type="text" maxlength="80" placeholder="z. B. kurz vor die Tür gehen">
+      <label class="unsichtbar" for="feld-strategie-3">Dritte Sache</label>
+      <input id="feld-strategie-3" type="text" maxlength="80" placeholder="z. B. kaltes Wasser über die Hände">
+      <button type="submit" class="knopf zweitrangig">Merken</button>
+      <p class="meldung" id="meldung-strategien" role="status" hidden></p>
+    </form>
+
+    <p class="leise klein" id="hilfe-stand"></p>
+    <form method="dialog" class="reihe ende">
+      <button type="submit" class="knopf">Schließen</button>
+    </form>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <div id="ton" hidden></div>
 
   <script src="vendor/supabase.umd.js"></script>
   <script src="vendor/livekit-client.umd.js"></script>
   <script src="config.js"></script>
+  <script src="hilfe.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

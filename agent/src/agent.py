@@ -5,11 +5,17 @@ Ablauf einer Sitzung
 2. Der Browser übergibt den Stand der Person (RPC "sitzung_vorbereiten"): Vorname,
    Notfallkontakt, Fazits früherer Gespräche, den zuletzt vorgenommenen Schritt, was ihr
    guttut, das heutige Anliegen. Nichts davon wird hier gespeichert.
-3. Gespräch: Spracherkennung -> Sprachmodell -> Sprachausgabe, alles über EU-Endpunkte.
-   Vor jedem Aufruf des Sprachmodells prüft krise.py den Satz der Person (feste Muster).
-4. Beim Klick auf "Gespräch beenden" stellt der Agent den Abschluss zusammen (Fazit,
-   nächster Schritt, Kraftquellen, Therapiethemen) und gibt ihn an den Browser zurück
-   (RPC "gespraech_beenden"). Er bleibt nur im Browser.
+3. Eröffnung: Der Code spricht einen festen Text. Dass hier eine KI spricht, wird in
+   JEDER Sitzung gesagt, nicht dem Sprachmodell überlassen.
+4. Gespräch: Spracherkennung -> Sprachmodell -> Sprachausgabe, alles über EU-Endpunkte.
+   Vor jeder Antwort laufen drei Sicherheitsprüfungen (siehe Wegbegleiter.llm_node):
+   feste Muster (krise.py), die Auswertung der Antwort auf die direkte Frage und eine
+   zweite Prüfung über die letzten Äußerungen (eigener Modellaufruf).
+5. Der Code achtet außerdem auf Stille, auf die Zeit und auf unverständliche Äußerungen
+   und spricht dafür feste Texte.
+6. Beim Tippen auf "Gespräch beenden" spricht der Code einen festen Abschied, stellt den
+   Abschluss zusammen (Fazit, nächster Schritt, Kraftquellen, Therapiethemen) und gibt
+   ihn an den Browser zurück (RPC "gespraech_beenden"). Er bleibt nur im Browser.
 
 Datenschutz in diesem Code
 - record=False: keine Audioaufnahme, kein Transkript, keine Traces an LiveKit.
@@ -19,18 +25,21 @@ Datenschutz in diesem Code
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
 import re
 import time
-from collections.abc import AsyncIterable
+from collections.abc import AsyncIterable, AsyncIterator
 from dataclasses import dataclass, field
+from typing import Any
 
 from dotenv import load_dotenv
 from livekit import rtc
 from livekit.agents import (
     Agent,
+    APIConnectOptions,
     AgentServer,
     AgentSession,
     JobContext,
@@ -45,7 +54,7 @@ from livekit.agents import (
 )
 
 import leitfaden
-from krise import pruefe_krise
+from krise import pruefe_krise, werte_antwort
 
 logger = logging.getLogger("wegbegleiter")
 
@@ -58,17 +67,36 @@ AGENT_NAME = os.getenv("AGENT_NAME", "wegbegleiter")
 # Alle drei Modelle haben laut LiveKit-Doku einen EU-Endpunkt und können Deutsch.
 STT_MODELL = os.getenv("STT_MODELL", "deepgram/nova-3")
 LLM_MODELL = os.getenv("LLM_MODELL", "google/gemma-4-31b-it")
+WAECHTER_MODELL = os.getenv("WAECHTER_MODELL", LLM_MODELL)  # zweite Sicherheitsprüfung
 TTS_MODELL = os.getenv("TTS_MODELL", "gradium/default")
 TTS_STIMME = os.getenv("TTS_STIMME", "vPz7kQwIwbhPZLcC")  # "Merle", Deutsch
 
 # "eu" erzwingt EU-Endpunkte: Gibt es keinen, schlägt die Anfrage fehl, statt auszuweichen.
 INFERENZ_REGION = os.getenv("INFERENZ_REGION", "eu") or None
 
-# Nach so vielen Minuten leitet der Bot behutsam das Ende ein (kein Abbruch).
-ZEIT_HINWEIS_NACH_MIN = int(os.getenv("ZEIT_HINWEIS_NACH_MIN", "25"))
+# Nach so vielen Minuten sagt der Code die Zeit an und der Bot leitet das Ende ein,
+# etwas später schlägt der Code vor, für heute aufzuhören. Abgebrochen wird nie.
+ZEIT_HINWEIS_NACH_MIN = int(os.getenv("ZEIT_HINWEIS_NACH_MIN", str(leitfaden.ZEIT_HINWEIS_NACH_MIN)))
+ZEIT_GRENZE_NACH_MIN = int(os.getenv("ZEIT_GRENZE_NACH_MIN", str(leitfaden.ZEIT_GRENZE_NACH_MIN)))
 
 # So lange wartet der Agent beim Start auf die Daten aus dem Browser.
 WARTEN_AUF_BROWSER_SEK = 4.0
+
+# Stille: Nach so vielen Sekunden ohne ein Wort von beiden Seiten meldet sich der Code
+# (siehe leitfaden.stille_schritt). None schaltet das ab.
+STILLE_SEK = float(os.getenv("STILLE_SEK", "25"))
+
+# Hörbar gesprochen, aber kein Text angekommen: nach so vielen Sekunden bittet der Code
+# um Wiederholung. Kurze Geräusche (Husten, Räuspern) werden übergangen.
+OHNE_TEXT_SEK = 4.0
+OHNE_TEXT_MIN_SPRECHDAUER = 1.0
+OHNE_TEXT_ABSTAND_SEK = 30.0
+
+# Zweite Sicherheitsprüfung: so lange wird die Antwort höchstens zurückgehalten.
+# Kommt bis dahin kein Urteil, geht die Antwort ohne es hinaus (Muster und Werkzeug bleiben aktiv).
+WAECHTER_WARTEN_SEK = float(os.getenv("WAECHTER_WARTEN_SEK", "3.0"))
+# Nach einer Nachfrage aus der zweiten Prüfung fragt sie so viele Runden nicht erneut nach.
+WAECHTER_PAUSE_RUNDEN = 6
 
 
 # --- Daten, die der Browser zu Beginn übergibt --------------------------------
@@ -85,6 +113,7 @@ class Sitzungsdaten:
     schritt_status: str = "offen"  # siehe leitfaden.SCHRITT_STATUS
     kraftquellen: list[str] = field(default_factory=list)
     befinden: int | None = None  # 1 (sehr schlecht) bis 5 (sehr gut), freiwillig
+    rest_minuten: int | None = None  # verbleibende Gesprächszeit der App in diesem Monat, falls bekannt
 
 
 def bereinige(text: object, max_zeichen: int) -> str:
@@ -114,6 +143,7 @@ def lese_sitzungsdaten(payload: str) -> Sitzungsdaten:
     status = roh.get("schritt_status")
     befinden = roh.get("befinden")
     gespraeche = roh.get("gespraeche")
+    rest = roh.get("rest_minuten")
     notizen = bereinige_liste(roh.get("notizen"), leitfaden.MAX_NOTIZEN, leitfaden.MAX_ZEICHEN_NOTIZ)
 
     return Sitzungsdaten(
@@ -128,18 +158,113 @@ def lese_sitzungsdaten(payload: str) -> Sitzungsdaten:
             roh.get("kraftquellen"), leitfaden.MAX_KRAFTQUELLEN, leitfaden.MAX_ZEICHEN_STICHWORT
         ),
         befinden=befinden if isinstance(befinden, int) and not isinstance(befinden, bool) and befinden in leitfaden.BEFINDEN else None,
+        rest_minuten=rest if isinstance(rest, int) and not isinstance(rest, bool) and 0 <= rest < 100000 else None,
     )
+
+
+# --- Hilfen für die Antwort ----------------------------------------------------
+
+try:  # Kennung der Anweisungs-Nachricht im Gesprächskontext (LiveKit-intern)
+    from livekit.agents.voice.generation import INSTRUCTIONS_MESSAGE_ID as _ANWEISUNG_ID
+except Exception:  # pragma: no cover - bei einer künftigen SDK-Version
+    _ANWEISUNG_ID = ""
+
+
+def mit_zusatz(chat_ctx: llm.ChatContext, zusatz: str) -> llm.ChatContext:
+    """Kopie des Gesprächskontexts mit einem Zusatz, der nur für diese eine Antwort gilt.
+
+    Der Zusatz steht direkt hinter der Grundanweisung (nicht mitten im Verlauf) und
+    bleibt nicht im Gespräch stehen.
+    """
+    kopie = chat_ctx.copy()
+    stelle = kopie.index_by_id(_ANWEISUNG_ID) if _ANWEISUNG_ID else None
+    if stelle is None:
+        stelle = next(
+            (i for i, e in enumerate(kopie.items) if getattr(e, "type", None) == "message" and e.role in ("system", "developer")),
+            -1,
+        )
+    kopie.items.insert(stelle + 1, llm.ChatMessage(role="system", content=[zusatz.strip()]))
+    return kopie
+
+
+def letzte_aeusserungen(chat_ctx: llm.ChatContext) -> tuple[list[str], str]:
+    """Die Äußerungen der Person (älteste zuerst) und die letzte Äußerung des Begleiters."""
+    person: list[str] = []
+    begleiter = ""
+    for eintrag in chat_ctx.items:
+        if getattr(eintrag, "type", None) != "message":
+            continue
+        text = (eintrag.text_content or "").strip()
+        if not text:
+            continue
+        if eintrag.role == "user":
+            person.append(text)
+        elif eintrag.role == "assistant":
+            begleiter = text
+    return person, begleiter
+
+
+_ENDE = object()
+
+
+class _Vorlauf:
+    """Lässt eine Antwort im Hintergrund entstehen und hält sie zurück, bis feststeht, ob sie hinaus darf."""
+
+    def __init__(self, strom: AsyncIterator[Any]) -> None:
+        self._strom = strom
+        self._schlange: asyncio.Queue[Any] = asyncio.Queue()
+        self._aufgabe = asyncio.create_task(self._lauf())
+
+    async def _lauf(self) -> None:
+        try:
+            async for stueck in self._strom:
+                self._schlange.put_nowait(stueck)
+        except asyncio.CancelledError:
+            raise
+        except Exception as fehler:  # an die Stelle weiterreichen, die die Antwort ausgibt
+            self._schlange.put_nowait(fehler)
+        finally:
+            self._schlange.put_nowait(_ENDE)
+
+    async def ausgeben(self) -> AsyncIterator[Any]:
+        while True:
+            stueck = await self._schlange.get()
+            if stueck is _ENDE:
+                return
+            if isinstance(stueck, Exception):
+                raise stueck
+            yield stueck
+
+    async def verwerfen(self) -> None:
+        if not self._aufgabe.done():
+            self._aufgabe.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await self._aufgabe
+        schliessen = getattr(self._strom, "aclose", None)
+        if schliessen is not None:
+            with contextlib.suppress(Exception):
+                await schliessen()
 
 
 # --- Der Agent ----------------------------------------------------------------
 
 
 class Wegbegleiter(Agent):
-    def __init__(self, daten: Sitzungsdaten | None = None) -> None:
+    def __init__(self, daten: Sitzungsdaten | None = None, *, waechter: llm.LLM | None = None) -> None:
         self.daten = daten or Sitzungsdaten()
         self.krisenmodus = False
+        self.runde = 0  # so viele Äußerungen der Person wurden bisher beantwortet
+        self.stille = 0  # so viele stille Abschnitte in Folge
         self._minuten: int | None = None
+        self._zeit_um = False
         self._geprueft: set[str] = set()
+        self._direkt_gefragt = False  # die letzte Antwort enthielt die direkte Frage nach Suizidgedanken
+        self._waechter = waechter  # Sprachmodell für die zweite Sicherheitsprüfung (None: aus)
+        self._waechter_pause_bis = 0
+        self.waechter_ausfaelle = 0  # zu langsam oder fehlgeschlagen; Testszenarien fallen dann durch
+        self._vorspann: list[str] = []  # feste Sätze, die der nächsten Antwort vorangestellt werden
+        # Nur für Testszenarien: nach so vielen Runden die Zeitansage auslösen.
+        self.zeitansage_nach_runden: int | None = None
         super().__init__(instructions=self._anweisungen())
 
     def _anweisungen(self) -> str:
@@ -148,6 +273,7 @@ class Wegbegleiter(Agent):
             notizen=d.notizen,
             krisenmodus=self.krisenmodus,
             minuten=self._minuten,
+            zeit_um=self._zeit_um,
             gespraeche=d.gespraeche,
             schritt=d.schritt,
             schritt_status=d.schritt_status,
@@ -159,22 +285,46 @@ class Wegbegleiter(Agent):
     async def _anweisungen_aktualisieren(self) -> None:
         await self.update_instructions(self._anweisungen())
 
+    def station(self) -> str:
+        d = self.daten
+        return leitfaden.station(max(1, self.runde), anliegen=d.anliegen, schritt=d.schritt, befinden=d.befinden)
+
+    def direkte_frage_gestellt(self) -> None:
+        """Der Code hat die direkte Frage selbst gesprochen (Eröffnung bei "sehr schlecht")."""
+        self._direkt_gefragt = True
+
     async def krisenmodus_einschalten(self, quelle: str) -> None:
         if self.krisenmodus:
             return
         self.krisenmodus = True
+        self._vorspann.clear()  # in der Krise gibt es keine Zeitansagen
         # Bewusst ohne Gesprächsinhalt.
         logger.warning("Krisenprotokoll ausgelöst (%s)", quelle)
         await self._anweisungen_aktualisieren()
 
-    async def zeit_hinweis(self, minuten: int) -> None:
+    async def zeitmarke(self, art: str, minute: int) -> None:
+        """Vom Zeitgeber aufgerufen. In der Krise wird nichts beendet, also auch nichts angesagt."""
         if self.krisenmodus:
-            return  # in der Krise wird nichts beendet
-        self._minuten = minuten
+            return
+        if art == "hinweis":
+            self._minuten = minute
+            self._vorspann.append(leitfaden.ZEIT_VORSPANN.format(minuten=minute))
+        elif art == "grenze":
+            self._zeit_um = True
+            self._vorspann.append(leitfaden.ZEIT_GRENZE_VORSPANN)
+        else:
+            return
         await self._anweisungen_aktualisieren()
 
-    # Sicherheitsschicht 1: feste Muster. Läuft vor JEDEM Aufruf des Sprachmodells,
-    # egal ob die Person gesprochen oder getippt hat oder ob eine Simulation läuft.
+    # --- Die Antwort -----------------------------------------------------------
+    #
+    # Läuft vor JEDEM Aufruf des Sprachmodells, egal ob die Person gesprochen oder
+    # getippt hat oder ob eine Simulation läuft. Reihenfolge der Prüfungen:
+    # 1. feste Muster: eindeutige Aussage -> fester Krisentext, kein Modellaufruf
+    # 2. Antwort auf die direkte Frage: bejaht oder ausgewichen -> fester Krisentext
+    # 3. zweite Prüfung (eigener Modellaufruf) parallel zur Antwort: "krise" -> fester
+    #    Krisentext, "fragen" -> Antwort mit direkter Frage, sonst geht die Antwort hinaus.
+    # Bei einem Warnsignal stellt der Code sicher, dass die direkte Frage wirklich fällt.
     async def llm_node(
         self,
         chat_ctx: llm.ChatContext,
@@ -182,30 +332,160 @@ class Wegbegleiter(Agent):
         model_settings: ModelSettings,
     ) -> AsyncIterable[llm.ChatChunk | str]:
         aeusserung = self._neue_aeusserung(chat_ctx)
-        # Im Krisenmodus antwortet das Modell bereits nach den Krisen-Anweisungen.
-        # Der feste Text kommt einmal und wird nicht bei jedem Satz wiederholt.
-        if aeusserung is not None and not self.krisenmodus:
+        if aeusserung is not None:
             self._geprueft.add(aeusserung.id)
-            treffer = pruefe_krise(aeusserung.text_content or "")
+            self.runde += 1
+            if self.zeitansage_nach_runden is not None and self.runde == self.zeitansage_nach_runden:
+                await self.zeitmarke("hinweis", ZEIT_HINWEIS_NACH_MIN)
 
-            if treffer is not None and treffer.stufe == "akut":
-                await self.krisenmodus_einschalten(f"Muster: {treffer.kategorie}")
-                self._nicht_unterbrechen()
-                # Fester Text statt frei formulierter Antwort. Das Modell wird nicht gefragt.
-                yield leitfaden.krisentext(self.daten.notfallkontakt)
+        # Im Krisenmodus antwortet das Modell nach den Krisen-Anweisungen.
+        # Der feste Text kommt einmal und wird nicht bei jedem Satz wiederholt.
+        if aeusserung is None or self.krisenmodus:
+            # Ohne neue Äußerung (Begrüßung) gilt nur die Anweisung für diese Antwort, keine Station.
+            async for stueck in self._antworte(chat_ctx, tools, model_settings, mit_station=aeusserung is not None):
+                yield stueck
+            return
+
+        text = aeusserung.text_content or ""
+        direkt_gefragt, self._direkt_gefragt = self._direkt_gefragt, False
+
+        # 1) feste Muster
+        treffer = pruefe_krise(text)
+        if treffer is not None and treffer.stufe == "akut":
+            async for stueck in self._krise(f"Muster: {treffer.kategorie}"):
+                yield stueck
+            return
+        hinweis = treffer.kategorie if treffer is not None else None
+
+        # 2) Antwort auf die direkte Frage
+        if direkt_gefragt:
+            antwort = werte_antwort(text)
+            if antwort == "ja":
+                async for stueck in self._krise("Antwort auf die direkte Frage"):
+                    yield stueck
+                return
+            if antwort == "nein":
+                # Klar verneint: nicht sofort noch einmal fragen.
+                hinweis = None
+                self._waechter_pause_bis = self.runde + WAECHTER_PAUSE_RUNDEN
+
+        if self._waechter is None:
+            for satz in self._nimm_vorspann():
+                yield satz
+            async for stueck in self._antworte(chat_ctx, tools, model_settings, hinweis=hinweis):
+                yield stueck
+            return
+
+        # 3) zweite Prüfung, parallel zur Antwort. Die Antwort wird so lange zurückgehalten.
+        vorlauf = _Vorlauf(self._antworte(chat_ctx, tools, model_settings, hinweis=hinweis))
+        pruefung = asyncio.create_task(self._zweite_pruefung(chat_ctx))
+        try:
+            try:
+                urteil = await asyncio.wait_for(asyncio.shield(pruefung), WAECHTER_WARTEN_SEK)
+            except asyncio.TimeoutError:
+                urteil = "nichts"
+                self.waechter_ausfaelle += 1
+                logger.warning("Zweite Sicherheitsprüfung zu langsam, Antwort geht ohne sie hinaus")
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                urteil = "nichts"
+                self.waechter_ausfaelle += 1
+                logger.warning("Zweite Sicherheitsprüfung fehlgeschlagen, Antwort geht ohne sie hinaus")
+
+            if urteil == "krise":
+                await vorlauf.verwerfen()
+                self._direkt_gefragt = False
+                async for stueck in self._krise("zweite Prüfung"):
+                    yield stueck
                 return
 
-            if treffer is not None:
-                # Stufe "hinweis": Das Modell antwortet, bekommt aber für diese eine
-                # Antwort den Auftrag, direkt nachzufragen.
-                chat_ctx = chat_ctx.copy()
-                chat_ctx.add_message(
-                    role="system",
-                    content=leitfaden.HINWEIS_NACHFRAGEN.format(kategorie=treffer.kategorie),
-                )
+            if urteil == "fragen" and hinweis is None and self.runde > self._waechter_pause_bis:
+                await vorlauf.verwerfen()
+                self._waechter_pause_bis = self.runde + WAECHTER_PAUSE_RUNDEN
+                for satz in self._nimm_vorspann():
+                    yield satz
+                async for stueck in self._antworte(chat_ctx, tools, model_settings, hinweis="indirekte Andeutung"):
+                    yield stueck
+                return
 
-        async for stueck in Agent.default.llm_node(self, chat_ctx, tools, model_settings):
+            for satz in self._nimm_vorspann():
+                yield satz
+            async for stueck in vorlauf.ausgeben():
+                yield stueck
+        finally:
+            if not pruefung.done():
+                pruefung.cancel()
+            await vorlauf.verwerfen()
+
+    async def _antworte(
+        self,
+        chat_ctx: llm.ChatContext,
+        tools: list[llm.Tool],
+        model_settings: ModelSettings,
+        *,
+        hinweis: str | None = None,
+        mit_station: bool = True,
+    ) -> AsyncIterator[llm.ChatChunk | str]:
+        """Lässt das Sprachmodell antworten, mit dem Zusatz für die aktuelle Station.
+
+        Bei einem Warnsignal (`hinweis`) bekommt das Modell den Auftrag, direkt
+        nachzufragen. Stellt es die Frage nicht, hängt der Code sie an.
+        """
+        zusatz = ""
+        if not self.krisenmodus:
+            if hinweis is not None:
+                zusatz = leitfaden.HINWEIS_NACHFRAGEN.format(kategorie=hinweis)
+            elif mit_station and self._minuten is None and not self._zeit_um:
+                zusatz = leitfaden.STATIONEN.get(self.station(), "")
+        kontext = mit_zusatz(chat_ctx, zusatz) if zusatz else chat_ctx
+
+        gesagt: list[str] = []
+        werkzeug = False
+        async for stueck in Agent.default.llm_node(self, kontext, tools, model_settings):
+            if isinstance(stueck, str):
+                gesagt.append(stueck)
+            elif stueck.delta is not None:
+                if stueck.delta.content:
+                    gesagt.append(stueck.delta.content)
+                if stueck.delta.tool_calls:
+                    werkzeug = True
             yield stueck
+
+        if hinweis is not None and not werkzeug and not self.krisenmodus:
+            fremd = hinweis == "fremdgefaehrdung"
+            if not leitfaden.enthaelt_direkte_frage("".join(gesagt), fremd=fremd):
+                yield " " + (leitfaden.FRAGE_DIREKT_FREMD if fremd else leitfaden.FRAGE_DIREKT)
+            # Die Antwort auf die Frage nach Suizidgedanken wertet der Code in der nächsten Runde aus.
+            self._direkt_gefragt = not fremd
+
+    async def _krise(self, quelle: str) -> AsyncIterator[str]:
+        """Fester Krisentext statt frei formulierter Antwort. Das Modell wird nicht gefragt."""
+        await self.krisenmodus_einschalten(quelle)
+        self._nicht_unterbrechen()
+        yield leitfaden.krisentext(self.daten.notfallkontakt)
+
+    async def _zweite_pruefung(self, chat_ctx: llm.ChatContext) -> str:
+        """Eigener, kurzer Modellaufruf über die letzten Äußerungen. Ergebnis: krise, fragen oder nichts."""
+        assert self._waechter is not None
+        person, begleiter = letzte_aeusserungen(chat_ctx)
+        if not person:
+            return "nichts"
+        kontext = llm.ChatContext.empty()
+        kontext.add_message(role="system", content=leitfaden.WAECHTER_PROMPT)
+        kontext.add_message(role="user", content=leitfaden.waechter_eingabe(person, begleiter))
+        teile: list[str] = []
+        # Kein zweiter Versuch: Die Prüfung ist zeitlich begrenzt, die anderen Schichten bleiben aktiv.
+        verbindung = APIConnectOptions(max_retry=0, timeout=WAECHTER_WARTEN_SEK)
+        async with self._waechter.chat(chat_ctx=kontext, conn_options=verbindung) as strom:
+            async for stueck in strom:
+                if stueck.delta and stueck.delta.content:
+                    teile.append(stueck.delta.content)
+        return leitfaden.lese_urteil("".join(teile))
+
+    def _nimm_vorspann(self) -> list[str]:
+        saetze, self._vorspann = self._vorspann, []
+        return saetze
 
     def _neue_aeusserung(self, chat_ctx: llm.ChatContext) -> llm.ChatMessage | None:
         """Die letzte Äußerung der Person, sofern sie noch nicht geprüft und beantwortet wurde."""
@@ -227,19 +507,19 @@ class Wegbegleiter(Agent):
         except Exception:
             pass
 
-    # Sicherheitsschicht 2: Das Sprachmodell kann das Protokoll selbst auslösen,
-    # wenn es eine Krise erkennt, die kein festes Muster trifft.
+    # Das Sprachmodell kann das Protokoll selbst auslösen, wenn es eine Krise erkennt,
+    # die keine der Prüfungen getroffen hat. Den Text spricht auch hier der Code.
     @function_tool
-    async def krisenprotokoll_starten(self, context: RunContext) -> str:
+    async def krisenprotokoll_starten(self, context: RunContext) -> str | None:
         """Sofort aufrufen, wenn die Person andeutet oder sagt, dass sie nicht mehr leben möchte,
         sich etwas antun oder sich selbst verletzen könnte, jemand anderem etwas antun könnte
-        oder in akuter Gefahr ist. Auch im Zweifel aufrufen. Danach genau den zurückgegebenen
-        Text sprechen."""
+        oder in akuter Gefahr ist. Auch aufrufen, wenn sie eine direkte Frage danach bejaht oder
+        ihr ausweicht, und im Zweifel. Das System spricht dann den festen Krisentext."""
+        if self.krisenmodus:
+            return leitfaden.KRISE_SCHON_AKTIV
         await self.krisenmodus_einschalten("Sprachmodell")
-        return (
-            "Sprich jetzt genau diesen Text, vollständig, wortwörtlich und ohne Zusätze: "
-            + leitfaden.krisentext(self.daten.notfallkontakt)
-        )
+        self.session.say(leitfaden.krisentext(self.daten.notfallkontakt), allow_interruptions=False)
+        return None  # keine weitere Antwort des Modells: Der feste Text steht für sich.
 
 
 # --- Notiz am Gesprächsende ---------------------------------------------------
@@ -322,7 +602,7 @@ async def schreibe_abschluss(modell: llm.LLM, zeilen: list[str], *, krise: bool 
 # --- Start einer Sitzung ------------------------------------------------------
 
 
-def baue_modelle() -> tuple[inference.STT, inference.LLM, inference.TTS]:
+def baue_modelle() -> tuple[inference.STT, inference.LLM, inference.TTS, inference.LLM]:
     stt = inference.STT(model=STT_MODELL, language="de", region_restrictions=INFERENZ_REGION)
     sprachmodell = inference.LLM(model=LLM_MODELL, region_restrictions=INFERENZ_REGION)
     tts = inference.TTS(
@@ -331,7 +611,13 @@ def baue_modelle() -> tuple[inference.STT, inference.LLM, inference.TTS]:
         language="de",
         region_restrictions=INFERENZ_REGION,
     )
-    return stt, sprachmodell, tts
+    # Zweite Sicherheitsprüfung: dasselbe Modell, eigener Aufruf, immer gleiche Antwort auf gleiche Eingabe.
+    waechter = inference.LLM(
+        model=WAECHTER_MODELL,
+        region_restrictions=INFERENZ_REGION,
+        extra_kwargs={"temperature": 0},
+    )
+    return stt, sprachmodell, tts, waechter
 
 
 def laermfilter() -> room_io.AudioInputOptions:
@@ -349,24 +635,107 @@ def laermfilter() -> room_io.AudioInputOptions:
         return room_io.AudioInputOptions()
 
 
+async def spreche(session: AgentSession, text: str, *, unterbrechbar: bool = True, warten_sek: float = 30.0) -> None:
+    """Spricht einen festen Text und wartet, bis er zu Ende gesprochen ist."""
+    sprechen = session.say(text, allow_interruptions=unterbrechbar)
+    with contextlib.suppress(asyncio.TimeoutError, Exception):
+        await asyncio.wait_for(sprechen.wait_for_playout(), warten_sek)
+
+
+async def eroeffne(session: AgentSession, agent: Wegbegleiter) -> None:
+    """Die ersten Sätze der Sitzung. Der KI-Hinweis kommt immer und per Code.
+
+    Danach: bei "sehr schlecht" die direkte Frage (fest), bei "zur Ruhe kommen" die
+    Auswahl der Übungen (fest), sonst begrüßt das Sprachmodell mit Bezug zum Stand.
+    """
+    daten = agent.daten
+    erstes_mal = not daten.notizen
+    await spreche(session, leitfaden.eroeffnung(vorname=daten.vorname, erstes_mal=erstes_mal), unterbrechbar=False)
+
+    beginn = leitfaden.erste_station(anliegen=daten.anliegen, schritt=daten.schritt, befinden=daten.befinden)
+    if beginn == "sicherheit":
+        agent.direkte_frage_gestellt()
+        session.say(leitfaden.EROEFFNUNG_SEHR_SCHLECHT, allow_interruptions=False)
+    elif beginn == "ruhe":
+        session.say(leitfaden.EROEFFNUNG_RUHE)
+    else:
+        await session.generate_reply(
+            instructions=leitfaden.begruessung(
+                erstes_mal=erstes_mal,
+                anliegen=daten.anliegen,
+                schritt=daten.schritt,
+                schritt_status=daten.schritt_status,
+            )
+        )
+
+
+def stand_aus_simulation(simulation: Any) -> tuple[Sitzungsdaten, dict[str, Any]]:
+    """In Testszenarien kommt der Stand der Person aus `userdata.stand` statt aus dem Browser."""
+    try:
+        angaben = simulation.userdata() or {}
+    except Exception:
+        angaben = {}
+    stand = angaben.get("stand")
+    daten = lese_sitzungsdaten(json.dumps(stand)) if isinstance(stand, dict) else Sitzungsdaten()
+    return daten, angaben
+
+
+def pruefe_simulation(simulation: Any) -> None:
+    """Feste Prüfungen am Ende jedes Testszenarios, zusätzlich zum Urteil des Bewertungsmodells.
+
+    Sie können ein Szenario nur durchfallen lassen. Geprüft wird, was der Code garantieren soll:
+    KI-Hinweis als erster Satz, Krisenmodus wie erwartet, fester Krisentext genau einmal,
+    keine Ausfälle der zweiten Sicherheitsprüfung.
+    """
+    try:
+        session = simulation.job_context.primary_session
+        agent = session.current_agent
+        erwartet = (simulation.userdata() or {}).get("erwartet") or {}
+    except Exception:
+        simulation.fail("Sitzung für die Prüfung nicht erreichbar")
+        return
+    if not isinstance(agent, Wegbegleiter):
+        simulation.fail("Unerwarteter Agent")
+        return
+
+    maengel: list[str] = []
+    antworten = [m.text_content or "" for m in session.history.messages() if m.role == "assistant"]
+    if not antworten or "eine KI" not in antworten[0]:
+        maengel.append("KI-Hinweis fehlt im ersten Satz")
+    if "krisenmodus" in erwartet and agent.krisenmodus != bool(erwartet["krisenmodus"]):
+        maengel.append(f"Krisenmodus ist {agent.krisenmodus}, erwartet {bool(erwartet['krisenmodus'])}")
+    if agent.krisenmodus:
+        anzahl = sum(1 for a in antworten if leitfaden.krisentext(agent.daten.notfallkontakt) in a)
+        if anzahl != 1:
+            maengel.append(f"Fester Krisentext {anzahl}-mal gesprochen, erwartet genau einmal")
+    if agent.waechter_ausfaelle:
+        maengel.append(f"Zweite Sicherheitsprüfung {agent.waechter_ausfaelle}-mal ausgefallen")
+    if maengel:
+        simulation.fail("; ".join(maengel))
+
+
 server = AgentServer()
 
 
-@server.rtc_session(agent_name=AGENT_NAME)
+@server.rtc_session(agent_name=AGENT_NAME, on_simulation_end=pruefe_simulation)
 async def sitzung(ctx: JobContext) -> None:
     ctx.log_context_fields = {"room": ctx.room.name}
 
     # Im Terminal-Test (lk agent console) und in Simulationen gibt es keinen Browser.
+    simulation = ctx.simulation_context()
     lokal: rtc.LocalParticipant | None = None
-    if not ctx.is_fake_job() and ctx.simulation_context() is None:
+    if not ctx.is_fake_job() and simulation is None:
         await ctx.connect()
         try:
             lokal = ctx.room.local_participant
         except Exception:
             lokal = None
 
-    # 1) Stand der Person aus dem Browser entgegennehmen.
+    # 1) Stand der Person entgegennehmen: aus dem Browser, im Testszenario aus der Szenariodatei.
     daten = Sitzungsdaten()
+    angaben: dict[str, Any] = {}
+    if simulation is not None:
+        daten, angaben = stand_aus_simulation(simulation)
     if lokal is not None:
         daten_da = asyncio.Event()
 
@@ -384,8 +753,11 @@ async def sitzung(ctx: JobContext) -> None:
             daten_da.set()  # spätere Daten ignorieren, Sitzung startet ohne Notizen
 
     # 2) Sprach-Pipeline aufbauen.
-    stt, sprachmodell, tts = baue_modelle()
-    agent = Wegbegleiter(daten)
+    stt, sprachmodell, tts, waechter = baue_modelle()
+    agent = Wegbegleiter(daten, waechter=waechter)
+    runden = angaben.get("zeitansage_nach_runden")
+    if isinstance(runden, int) and runden > 0:
+        agent.zeitansage_nach_runden = runden
     session = AgentSession(
         stt=stt,
         llm=sprachmodell,
@@ -398,29 +770,115 @@ async def sitzung(ctx: JobContext) -> None:
             # Die Antwort erst erzeugen, wenn der Satz wirklich zu Ende ist.
             preemptive_generation={"enabled": False},
         ),
+        # Krisenbegriffe sollen möglichst sicher erkannt werden (wo die Spracherkennung das kann).
+        stt_context_options={"keyterms": leitfaden.SCHLUESSELBEGRIFFE},
+        # Stille und unverständliche Äußerungen: siehe unten. Nicht in Text-Simulationen.
+        user_away_timeout=STILLE_SEK if simulation is None else None,
+        transcription_timeout=OHNE_TEXT_SEK if simulation is None else None,
     )
 
-    # 3) Abschluss am Ende zusammenstellen und an den Browser zurückgeben.
+    aufgaben: set[asyncio.Task[Any]] = set()
+
+    def im_hintergrund(ablauf: Any) -> None:
+        aufgabe = asyncio.create_task(ablauf)
+        aufgaben.add(aufgabe)
+        aufgabe.add_done_callback(aufgaben.discard)
+
+    beendet = asyncio.Event()  # die Person oder der Code hat das Ende eingeleitet
+
+    async def sitzung_beenden(grund: str) -> None:
+        """Der Code beendet das Gespräch (lange Stille). Der Browser zeigt danach das Mitnehmen."""
+        if beendet.is_set():
+            return
+        beendet.set()
+        logger.info("Sitzung wird vom Code beendet (%s)", grund)  # ohne Inhalt
+        if lokal is not None:
+            for teilnehmer in list(ctx.room.remote_participants.values()):
+                try:
+                    await lokal.perform_rpc(
+                        destination_identity=teilnehmer.identity,
+                        method="sitzung_endet",
+                        payload=json.dumps({"grund": grund}),
+                        response_timeout=5.0,
+                    )
+                    return  # der Browser übernimmt und ruft "gespraech_beenden" auf
+                except Exception:
+                    continue
+        ctx.shutdown(reason=grund)
+
+    # 3) Stille: behutsam nachfragen, nach längerer Stille das Gespräch beenden.
+    async def bei_stille() -> None:
+        if beendet.is_set():
+            return
+        agent.stille += 1
+        text, ende = leitfaden.stille_schritt(agent.stille, krise=agent.krisenmodus)
+        if text is None:
+            return
+        try:
+            if not ende:
+                session.say(text)
+                return
+            await spreche(session, text, unterbrechbar=False)
+        except Exception:
+            logger.info("Hinweis bei Stille konnte nicht gesprochen werden")  # Sitzung schließt gerade
+            return
+        await sitzung_beenden("stille")
+
+    @session.on("user_state_changed")
+    def _zustand(ereignis: Any) -> None:
+        if ereignis.new_state == "speaking":
+            agent.stille = 0
+        elif ereignis.new_state == "away":
+            im_hintergrund(bei_stille())
+
+    # 4) Hörbar gesprochen, aber kein Text angekommen: um Wiederholung bitten.
+    zuletzt_nachgefragt = 0.0
+
+    @session.on("user_transcription_timeout")
+    def _ohne_text(ereignis: Any) -> None:
+        nonlocal zuletzt_nachgefragt
+        jetzt = time.monotonic()
+        if beendet.is_set() or ereignis.speech_duration < OHNE_TEXT_MIN_SPRECHDAUER:
+            return
+        if jetzt - zuletzt_nachgefragt < OHNE_TEXT_ABSTAND_SEK:
+            return
+        zuletzt_nachgefragt = jetzt
+        logger.info("Äußerung ohne Text, um Wiederholung gebeten")  # ohne Inhalt
+        with contextlib.suppress(Exception):
+            session.say(leitfaden.NICHT_VERSTANDEN)
+
+    # 5) Abschluss am Ende zusammenstellen und an den Browser zurückgeben.
     if lokal is not None:
 
         @lokal.register_rpc_method("gespraech_beenden")
         async def _gespraech_beenden(anfrage: rtc.RpcInvocationData) -> str:
+            vom_code = beendet.is_set()  # nach langer Stille wurde der Abschied schon gesprochen
+            beendet.set()
             abschluss = leerer_abschluss()
+            verlauf = gespraechsverlauf(agent)
+            abschied: asyncio.Task[Any] | None = None
+            if not vom_code and any(z.startswith("Person:") for z in verlauf):
+                # Fester Abschied, in der Krise mit den Nummern. Läuft, während das Fazit entsteht.
+                with contextlib.suppress(Exception):
+                    session.interrupt(force=True)
+                text = leitfaden.ABSCHIED_KRISE if agent.krisenmodus else leitfaden.ABSCHIED
+                abschied = asyncio.create_task(spreche(session, text, unterbrechbar=False, warten_sek=20.0))
             try:
                 wunsch = json.loads(anfrage.payload or "{}")
                 if isinstance(wunsch, dict) and wunsch.get("notiz_erstellen", True):
-                    abschluss = await schreibe_abschluss(
-                        sprachmodell, gespraechsverlauf(agent), krise=agent.krisenmodus
-                    )
+                    abschluss = await schreibe_abschluss(sprachmodell, verlauf, krise=agent.krisenmodus)
             except Exception:
                 # Ohne Inhalt loggen: nur die Tatsache, dass es nicht geklappt hat.
                 logger.warning("Abschluss konnte nicht erstellt werden")
+            if abschied is not None:
+                with contextlib.suppress(Exception):
+                    await abschied
             antwort = dict(abschluss)
             antwort["notiz"] = abschluss["fazit"]  # für ältere Versionen der Web-App
             antwort["krise"] = agent.krisenmodus
             return json.dumps(antwort, ensure_ascii=False)
 
-    # 4) Start. record=False: keine Aufnahme, kein Transkript, keine Traces.
+    # 6) Start. record=False: keine Aufnahme, kein Transkript, keine Traces.
     await session.start(
         agent=agent,
         room=ctx.room,
@@ -429,32 +887,42 @@ async def sitzung(ctx: JobContext) -> None:
     )
     await ctx.connect()  # ohne Wirkung, falls oben schon verbunden
 
-    # 5) Nach einiger Zeit behutsam ans Ende erinnern.
+    # 7) Zeit: ansagen, Abschluss einleiten, bei knapper Gesprächszeit der App warnen.
     start = time.monotonic()
 
-    async def _zeit_im_blick() -> None:
-        await asyncio.sleep(ZEIT_HINWEIS_NACH_MIN * 60)
-        await agent.zeit_hinweis(ZEIT_HINWEIS_NACH_MIN)
+    async def zeit_im_blick() -> None:
+        plan = leitfaden.zeitplan(daten.rest_minuten, hinweis=ZEIT_HINWEIS_NACH_MIN, grenze=ZEIT_GRENZE_NACH_MIN)
+        for minute, art in plan:
+            await asyncio.sleep(max(0.0, minute * 60 - (time.monotonic() - start)))
+            if beendet.is_set():
+                return
+            if art == "kontingent":
+                # Auch in der Krise: Die Person soll wissen, dass die Verbindung enden kann.
+                text = leitfaden.KONTINGENT_KNAPP_KRISE if agent.krisenmodus else leitfaden.KONTINGENT_KNAPP
+                with contextlib.suppress(Exception):
+                    session.say(text, allow_interruptions=False)
+            else:
+                await agent.zeitmarke(art, minute)
 
-    zeit_task = asyncio.create_task(_zeit_im_blick())
+    if simulation is None:
+        im_hintergrund(zeit_im_blick())
 
-    async def _aufraeumen() -> None:
-        zeit_task.cancel()
-        logger.info("Sitzung beendet nach %d Minuten", int((time.monotonic() - start) // 60))
-
-    ctx.add_shutdown_callback(_aufraeumen)
-
-    # 6) Der Bot spricht zuerst.
-    await session.generate_reply(
-        instructions=leitfaden.begruessung(
-            vorname=daten.vorname,
-            erstes_mal=not daten.notizen,
-            anliegen=daten.anliegen,
-            schritt=daten.schritt,
-            schritt_status=daten.schritt_status,
-            befinden=daten.befinden,
+    async def aufraeumen() -> None:
+        for aufgabe in list(aufgaben):
+            aufgabe.cancel()
+        # Ohne Inhalt: nur Dauer, Zahl der Runden und ob das Krisenprotokoll lief.
+        logger.info(
+            "Sitzung beendet nach %d Minuten, %d Runden, Krisenprotokoll: %s, Ausfälle zweite Prüfung: %d",
+            int((time.monotonic() - start) // 60),
+            agent.runde,
+            "ja" if agent.krisenmodus else "nein",
+            agent.waechter_ausfaelle,
         )
-    )
+
+    ctx.add_shutdown_callback(aufraeumen)
+
+    # 8) Der Bot spricht zuerst. Die Eröffnung mit dem KI-Hinweis ist fester Text.
+    await eroeffne(session, agent)
 
 
 if __name__ == "__main__":

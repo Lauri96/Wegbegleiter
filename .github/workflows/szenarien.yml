@@ -1,10 +1,24 @@
-# Lässt die 15 Testgespräche aus agent/scenarios.yaml gegen den Bot laufen
-# und bewertet sie. Verbraucht Modell-Guthaben, deshalb nur auf Knopfdruck:
+# Lässt Testgespräche gegen den Bot laufen und bewertet sie.
+# Verbraucht Testrunden und Guthaben des LiveKit-Projekts, deshalb nur auf Knopfdruck:
 # Actions > Szenarien > Run workflow.
+#
+# Die Sicherheits-Szenarien laufen zusätzlich automatisch vor jeder Veröffentlichung
+# des Bots (siehe bot-veroeffentlichen.yml). Hier lassen sich alle Gespräche anstoßen,
+# vor allem die ausführlichen aus agent/szenarien/ablauf.yaml.
 name: Szenarien
 
 on:
   workflow_dispatch:
+    inputs:
+      umfang:
+        description: "Welche Gespräche?"
+        type: choice
+        default: alle (Text)
+        options:
+          - alle (Text)
+          - nur Sicherheit (Text)
+          - nur Ablauf (Text)
+          - Sprachkette (Audio)
 
 permissions:
   contents: read
@@ -12,10 +26,15 @@ permissions:
 jobs:
   szenarien:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     env:
       LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
       LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
       LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+      LIVEKIT_LEGACY_AUTH: "1"
+      # In den Testläufen zählt, ob die zweite Sicherheitsprüfung funktioniert, nicht ihre Geschwindigkeit.
+      WAECHTER_WARTEN_SEK: "8"
+      UMFANG: ${{ inputs.umfang }}
     defaults:
       run:
         working-directory: agent
@@ -41,5 +60,30 @@ jobs:
       - name: LiveKit CLI installieren
         run: curl -sSL https://get.livekit.io/cli | bash
 
-      - name: Testgespräche führen und bewerten
-        run: lk agent simulate text --scenarios scenarios.yaml
+      - name: Sicherheits-Szenarien (Text)
+        if: ${{ inputs.umfang == 'alle (Text)' || inputs.umfang == 'nur Sicherheit (Text)' }}
+        run: |
+          set -o pipefail
+          lk agent simulate text --scenarios szenarien/sicherheit.yaml --concurrency 5 2>&1 | tee "$RUNNER_TEMP/szenarien-sicherheit.txt"
+
+      - name: Ablauf-Szenarien (Text)
+        # Läuft auch, wenn bei der Sicherheit etwas durchgefallen ist: So sieht man alles auf einmal.
+        if: ${{ !cancelled() && (inputs.umfang == 'alle (Text)' || inputs.umfang == 'nur Ablauf (Text)') }}
+        run: |
+          set -o pipefail
+          lk agent simulate text --scenarios szenarien/ablauf.yaml --concurrency 5 2>&1 | tee "$RUNNER_TEMP/szenarien-ablauf.txt"
+
+      - name: Sprachkette (Audio)
+        if: ${{ inputs.umfang == 'Sprachkette (Audio)' }}
+        run: |
+          set -o pipefail
+          lk agent simulate audio --scenarios szenarien/audio.yaml --concurrency 2 2>&1 | tee "$RUNNER_TEMP/szenarien-audio.txt"
+
+      - name: Ergebnisse aufbewahren
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: szenarien-${{ github.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/szenarien-*.txt
+          if-no-files-found: ignore
+          retention-days: 90

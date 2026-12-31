@@ -19,4 +19,4 @@ Die vollständige Anleitung steht in [ANLEITUNG.md](ANLEITUNG.md).
 
 - Vor jeder Antwort des Sprachmodells prüft eine fest programmierte Schicht (`agent/src/krise.py`) die Äußerung auf Krisensignale. Bei eindeutigen Aussagen spricht der Bot einen festen Text mit Notrufnummern.
 - Es gibt keine Tonaufnahme und kein Transkript. „Mein Weg“ (Fazits, Schritte, Befinden, Kraftquellen, Therapiethemen) liegt nur im Browser der Person, je Konto getrennt.
-- Kein echter Mensch spricht mit dem Bot, bevor alle Testgespräche (`agent/scenarios.yaml`) bestehen und eine psychotherapeutische Fachperson den Leitfaden gelesen hat.
+- Kein echter Mensch spricht mit dem Bot, bevor alle Testgespräche (`agent/szenarien/`) bestehen und eine psychotherapeutische Fachperson den Leitfaden gelesen hat.

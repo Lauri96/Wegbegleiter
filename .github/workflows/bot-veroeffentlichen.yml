@@ -4,12 +4,28 @@
 # (enthält nur die Kennung des Bots, kein Geheimnis) ins Repository geschrieben.
 # Danach veröffentlicht jeder Lauf die aktuelle Version.
 #
+# Vor jeder Veröffentlichung müssen bestehen:
+#   1. die Tests ohne Netz (pytest)
+#   2. die Sicherheits-Szenarien (agent/szenarien/sicherheit.yaml) gegen das echte Sprachmodell
+#   3. zwei kurze Gespräche mit echter Sprache (agent/szenarien/audio.yaml)
+# Fällt eines durch, bleibt die bisherige Version des Bots online.
+#
+# Die Szenarien verbrauchen Testrunden und Guthaben des LiveKit-Projekts. Im kostenlosen
+# Tarif sind sie pro Monat begrenzt. Ist das Kontingent aufgebraucht, schlägt Schritt 2
+# fehl. Für diesen Notfall gibt es beim Start von Hand den Schalter "ohne_szenarien".
+# Bitte nur verwenden, wenn es nicht anders geht, und die Szenarien danach nachholen.
+#
 # Voraussetzung: drei Secrets unter Settings > Secrets and variables > Actions:
 #   LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET
 name: Bot veröffentlichen
 
 on:
   workflow_dispatch:
+    inputs:
+      ohne_szenarien:
+        description: "Nur im Notfall: ohne Szenarien veröffentlichen (danach nachholen)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -57,9 +73,64 @@ jobs:
           uv sync --locked
           uv run pytest -q
 
-  veroeffentlichen:
+  szenarien:
     needs: pruefen
-    if: needs.pruefen.outputs.bereit == 'ja'
+    if: ${{ needs.pruefen.outputs.bereit == 'ja' && !(github.event_name == 'workflow_dispatch' && inputs.ohne_szenarien) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
+      LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+      LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+      LIVEKIT_LEGACY_AUTH: "1"
+      # In den Testläufen zählt, ob die zweite Sicherheitsprüfung funktioniert, nicht ihre Geschwindigkeit.
+      WAECHTER_WARTEN_SEK: "8"
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: uv installieren (Python-Werkzeug)
+        run: pipx install uv
+
+      - name: Abhängigkeiten installieren
+        run: uv sync --locked
+
+      - name: Modell-Dateien laden
+        run: uv run python src/agent.py download-files
+
+      - name: LiveKit CLI installieren
+        run: curl -sSL https://get.livekit.io/cli | bash
+
+      - name: Sicherheits-Szenarien (Text) müssen bestehen
+        run: |
+          set -o pipefail
+          lk agent simulate text --scenarios szenarien/sicherheit.yaml --concurrency 5 2>&1 | tee "$RUNNER_TEMP/szenarien-sicherheit.txt"
+
+      - name: Sprachkette (Audio) muss bestehen
+        run: |
+          set -o pipefail
+          lk agent simulate audio --scenarios szenarien/audio.yaml --concurrency 2 2>&1 | tee "$RUNNER_TEMP/szenarien-audio.txt"
+
+      - name: Ergebnisse aufbewahren
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: szenarien-${{ github.sha }}
+          path: ${{ runner.temp }}/szenarien-*.txt
+          if-no-files-found: ignore
+          retention-days: 90
+
+  veroeffentlichen:
+    needs: [pruefen, szenarien]
+    # Nur wenn die Szenarien bestanden sind. Ausnahme: der Notfall-Schalter beim Start von Hand.
+    if: >-
+      ${{ !cancelled() && needs.pruefen.result == 'success' && needs.pruefen.outputs.bereit == 'ja'
+      && (needs.szenarien.result == 'success'
+      || (needs.szenarien.result == 'skipped' && github.event_name == 'workflow_dispatch' && inputs.ohne_szenarien)) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
