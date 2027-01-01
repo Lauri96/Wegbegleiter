@@ -1,10 +1,12 @@
 /* Wegbegleiter: Gestaltung
  *
- * Richtung: ruhig, flach, nach vorne gerichtet. Ein Pfad mit Wegmarken zieht sich durch die App.
- * Bezug zur Hybrid-App: dieselbe Schriftfamilie für die Oberfläche (Barlow), derselbe dunkle Grund
- * und Mint-Akzent im dunklen Modus, schwebende Navigationsleiste auf dem Handy, ein Radius, zwei Schriftstärken.
- * Eigenständig: helle Grundfläche als Standard und eine Serifenschrift (Fraunces) für die großen Sätze,
- * weil hier gelesen und nachgedacht wird, nicht gemessen.
+ * Richtung: warm, flächig, zuversichtlich. Vorlage ist die Startseite von New Valley Labs:
+ * sandfarbener Grund, Zinnoberrot, dazu Gelb, Petrol und Rosa, flächige Illustration, das Motiv "Aufblühen".
+ * Übertragen auf diese App: ein Tal mit einem Weg, über dem eine Blüte aufgeht. Dieselbe Blüte zeigt im
+ * Gespräch, wer gerade spricht, und markiert auf "Mein Weg" die gegangenen Schritte.
+ * Ruhig gehalten, weil hier gesprochen und nachgedacht wird: kräftige Farben nur in Bild und Markierung,
+ * Bedienelemente in Tinte auf Sand, ein Radius, eine Strichstärke, zwei Schriftstärken.
+ * Schriften: Fraunces für die großen Sätze, Barlow für die Oberfläche (wie in der Hybrid-App).
  */
 
 @font-face {
@@ -31,17 +33,29 @@
 
 /* Farben werden nur hier festgelegt. Überall sonst stehen die Namen. */
 :root {
-  --grund: #ffffff;        /* Seite, Flächen, Eingabefelder */
-  --text: #14161c;         /* Fließtext, Überschriften */
-  --leise: #56616c;        /* Nebentext */
-  --linie: #dde2e6;        /* Trennlinien */
-  --rand: #818b95;         /* Rahmen von Bedienelementen, mindestens 3:1 zum Grund */
-  --akzent: #0f6b5c;       /* Hauptknopf, gewählter Zustand, gegangene Schritte */
-  --auf-akzent: #ffffff;   /* Text auf Akzent */
-  --akzent-flaeche: #e7f3f0; /* Hintergrund eines gewählten Elements */
-  --gefahr: #b3372b;       /* nur als Textfarbe */
-  --radius: 12px;          /* ein Radius für Knöpfe, Felder, Rahmen */
-  --schatten-schwebend: 0 8px 24px rgb(20 22 28 / 0.14); /* nur für Schwebendes: Leiste, Dialog, Hinweis */
+  --grund: #e4d9ba;         /* Seite: Sand aus der Vorlage */
+  --flaeche: #f3ebd3;       /* Eingabefelder, Auswahlzeilen, Dialoge, schwebende Leiste */
+  --text: #2a1a12;          /* Tinte: Text, Rahmen, Hauptknopf */
+  --leise: #5e4a3b;         /* Nebentext, mindestens 4,5:1 auf Sand, Fläche und Gelb */
+  --linie: #b9ab83;         /* feine Trennlinien, rein ordnend */
+  --akzent: #d95130;        /* Zinnober aus der Vorlage: nur Bild und große Formen */
+  --akzent-stark: #a33618;  /* dunkleres Zinnober: Zustandsmarken (Reiter, Phasen, gegangene Schritte), 4,8:1 auf Sand */
+  --auswahl: #fbe9a7;       /* Gelb aus der Vorlage: Gewähltes und Hervorgehobenes */
+  --auf-text: #f3ebd3;      /* Schrift auf Tinte */
+  --gefahr: #8e1f1f;        /* nur als Textfarbe */
+
+  /* Bild: Tal, Weg, Blüte */
+  --il-himmel: #fbe9a7;
+  --il-fern: #e7a69b;       /* Rosa */
+  --il-links: #2f7f79;      /* Petrol */
+  --il-rechts: #e0a93f;     /* Senfgelb */
+  --il-vorn: #6b4630;       /* Braun */
+  --il-weg: #f3ebd3;
+  --il-spross: #1f5f5a;
+
+  --radius: 14px;           /* ein Radius für Knöpfe, Felder, Rahmen */
+  --strich: 2px;            /* eine Strichstärke für Rahmen von Bedienelementen und Bild */
+  --schatten-schwebend: 0 8px 24px rgb(42 26 18 / 0.18); /* nur für Schwebendes: Leiste, Dialog, Hinweis */
   --dauer-rein: 200ms;
   --dauer-raus: 140ms;
   color-scheme: light dark;
@@ -49,17 +63,26 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    /* Grund und Akzent aus der Hybrid-App */
-    --grund: #090b0f;
-    --text: #ffffff;
-    --leise: #a9b5c0;
-    --linie: #2a3038;
-    --rand: #66717c;
-    --akzent: #8ff0d0;
-    --auf-akzent: #14161c;
-    --akzent-flaeche: #12302a;
-    --gefahr: #ffb4ab;
-    --schatten-schwebend: 0 8px 24px rgb(0 0 0 / 0.5);
+    --grund: #1e1510;
+    --flaeche: #2a1e17;
+    --text: #f1e8cf;
+    --leise: #c2b49a;
+    --linie: #4a3a2e;
+    --akzent: #e9643f;
+    --akzent-stark: #f58a66;
+    --auswahl: #4a3a1e;
+    --auf-text: #1e1510;
+    --gefahr: #ffb4a6;
+
+    --il-himmel: #3a2a1c;
+    --il-fern: #a86a62;
+    --il-links: #2b6f6a;
+    --il-rechts: #b98a35;
+    --il-vorn: #120c08;
+    --il-weg: #e4d9ba;
+    --il-spross: #8fc7bf;
+
+    --schatten-schwebend: 0 8px 24px rgb(0 0 0 / 0.55);
   }
 }
 
@@ -88,13 +111,36 @@ body {
   white-space: nowrap;
 }
 
+/* ------------------------------------------------------------ Bild: Blüte und Tal */
+/* Die Formen stehen einmal in der Seite (Vorrat) und werden über <use> gezeigt. Farben nur über Namen. */
+.bl-blatt { fill: var(--bluete, var(--akzent)); }
+.bl-mitte { fill: var(--bluete-mitte, var(--auswahl)); }
+.il-himmel { fill: var(--il-himmel); }
+.il-fern { fill: var(--il-fern); }
+.il-links { fill: var(--il-links); }
+.il-rechts { fill: var(--il-rechts); }
+.il-vorn { fill: var(--il-vorn); }
+.il-weg { fill: var(--il-weg); }
+.il-spross { fill: none; stroke: var(--il-spross); stroke-width: 3; stroke-linecap: round; }
+.il-klein { --bluete: var(--il-weg); --bluete-mitte: var(--akzent); }
+.il-klein-rosa { --bluete: var(--il-fern); --bluete-mitte: var(--il-weg); }
+
+.tal {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border: var(--strich) solid var(--text);
+  border-radius: var(--radius);
+  background: var(--il-himmel);
+}
+
 /* ------------------------------------------------------------ Grundgerüst */
 .app {
   min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  max-width: 720px;
+  max-width: 760px;
   margin: 0 auto;
   padding: 0 24px;
 }
@@ -104,19 +150,25 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 72px;
-  border-bottom: 1px solid var(--linie);
+  min-height: 76px;
+  border-bottom: var(--strich) solid var(--text);
 }
 
+/* Wortmarke klein geschrieben wie in der Vorlage, davor die Blüte */
 .marke {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-family: "Fraunces", serif;
   font-weight: 600;
-  font-size: 1.2rem;
+  font-size: 1.35rem;
+  letter-spacing: -0.01em;
 }
+.marke-zeichen { width: 26px; height: 26px; flex: none; }
 
 /* Hilfe ist in jeder Ansicht erreichbar. Am Rechner steht sie ganz rechts, hinter der Navigation. */
 .kopf .tabs { order: 2; margin-left: auto; }
-.hilfe-knopf { order: 3; margin: 0; min-height: 40px; padding: 6px 16px; }
+.kopf .hilfe-knopf { order: 3; margin: 0; min-height: 42px; padding: 6px 18px; }
 
 main { flex: 1; padding: 40px 0 48px; }
 
@@ -124,27 +176,40 @@ main { flex: 1; padding: 40px 0 48px; }
 .mittig { text-align: center; }
 
 .fuss {
-  border-top: 1px solid var(--linie);
+  border-top: var(--strich) solid var(--text);
   padding: 16px 0 24px;
   font-size: 0.88rem;
   color: var(--leise);
 }
 .fuss p { margin: 0; }
 
+/* Auftakt einer Ansicht: großer Satz links, das Tal rechts. Auf dem Handy steht das Bild flach darüber. */
+.auftakt {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 32px;
+  align-items: center;
+}
+.auftakt .lead { margin-bottom: 0; }
+.schmal .auftakt { grid-template-columns: 1fr; gap: 24px; }
+.schmal .auftakt .tal { aspect-ratio: 16 / 9; }
+
 /* ------------------------------------------------------------ Schrift */
 h1 {
   font-family: "Fraunces", serif;
   font-weight: 600;
-  font-size: 2.1rem;
-  line-height: 1.15;
-  margin: 0 0 12px;
+  font-size: 2.9rem;
+  line-height: 1.05;
+  letter-spacing: -0.015em;
+  margin: 0 0 16px;
+  text-wrap: balance;
 }
 h2 { font-size: 1.18rem; font-weight: 600; line-height: 1.3; margin: 0 0 12px; }
 p { margin: 0 0 16px; }
 strong { font-weight: 600; }
 small { font-size: 0.88rem; }
 
-.lead { font-size: 1.15rem; margin-bottom: 8px; }
+.lead { font-size: 1.18rem; margin-bottom: 8px; }
 .leise { color: var(--leise); }
 .klein { font-size: 0.88rem; }
 
@@ -152,8 +217,8 @@ small { font-size: 0.88rem; }
 .zitat {
   font-family: "Fraunces", serif;
   font-weight: 600;
-  font-size: 1.5rem;
-  line-height: 1.25;
+  font-size: 1.6rem;
+  line-height: 1.2;
   margin-bottom: 8px;
 }
 
@@ -162,11 +227,20 @@ code {
   font-size: 0.9em;
 }
 
-a { color: var(--akzent); text-underline-offset: 3px; }
+/* Links in Tinte und unterstrichen. Rot bleibt dem Löschen vorbehalten. */
+a { color: var(--text); text-underline-offset: 3px; }
 .fuss a { font-weight: 600; white-space: nowrap; }
 
 /* Abschnitte werden durch Linie und Abstand getrennt, nicht durch Kästen. */
 .block { border-top: 1px solid var(--linie); padding-top: 28px; margin-top: 32px; }
+
+/* Der nächste Schritt ist das eine hervorgehobene Feld der Startseite. */
+#block-schritt {
+  border: var(--strich) solid var(--text);
+  border-radius: var(--radius);
+  background: var(--auswahl);
+  padding: 24px;
+}
 
 /* ------------------------------------------------------------ Navigation */
 .tabs { display: flex; gap: 4px; }
@@ -180,14 +254,14 @@ a { color: var(--akzent); text-underline-offset: 3px; }
   color: var(--leise);
   background: none;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-bottom: 3px solid transparent;
   padding: 10px 12px;
   cursor: pointer;
   transition: color var(--dauer-raus) ease-in;
 }
 .tab:hover { color: var(--text); }
 /* Gewählter Reiter: Akzentlinie plus fettere Schrift, nie Farbe allein */
-.tab[aria-current="page"] { color: var(--text); font-weight: 600; border-bottom-color: var(--akzent); }
+.tab[aria-current="page"] { color: var(--text); font-weight: 600; border-bottom-color: var(--akzent-stark); }
 
 .icon {
   width: 20px;
@@ -208,14 +282,14 @@ input[type="text"], input[type="email"], input[type="password"] {
   width: 100%;
   font: inherit;
   color: inherit;
-  background: var(--grund);
-  border: 1px solid var(--leise);
+  background: var(--flaeche);
+  border: var(--strich) solid var(--text);
   border-radius: var(--radius);
-  padding: 12px 14px;
+  padding: 11px 14px;
 }
 input::placeholder { color: var(--leise); opacity: 1; }
 
-:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
 
 .haken {
   display: grid;
@@ -225,14 +299,14 @@ input::placeholder { color: var(--leise); opacity: 1; }
   font-weight: 400;
   margin: 16px 0;
 }
-.haken input { width: 20px; height: 20px; margin-top: 3px; accent-color: var(--akzent); }
+.haken input { width: 20px; height: 20px; margin-top: 3px; accent-color: var(--text); }
 
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 legend { padding: 0; font-weight: 600; margin-bottom: 12px; }
 legend .leise { font-weight: 400; }
 
 /* Auswahl des Anliegens: große, klar anklickbare Zeilen */
-.auswahl { display: grid; gap: 8px; }
+.auswahl { display: grid; gap: 10px; }
 .option {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -240,18 +314,20 @@ legend .leise { font-weight: 400; }
   align-items: start;
   margin: 0;
   padding: 14px 16px;
-  border: 1px solid var(--rand);
+  background: var(--flaeche);
+  border: var(--strich) solid var(--text);
   border-radius: var(--radius);
   font-weight: 400;
   cursor: pointer;
-  transition: border-color var(--dauer-raus) ease-in, background-color var(--dauer-raus) ease-in;
+  transition: background-color var(--dauer-raus) ease-in;
 }
-.option:hover { border-color: var(--text); }
-.option input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--akzent); }
+.option:hover { background: var(--auswahl); }
+.option input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--text); }
 .option strong, .option small { display: block; }
 .option small { color: var(--leise); }
-.option:has(input:checked) { border-color: var(--akzent); background: var(--akzent-flaeche); }
-.option:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
+/* Gewählt: gelbe Fläche plus gefüllter Auswahlpunkt, nie Farbe allein */
+.option:has(input:checked) { background: var(--auswahl); }
+.option:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 3px; }
 
 /* Befinden */
 .skala { margin-top: 28px; }
@@ -260,22 +336,23 @@ legend .leise { font-weight: 400; }
   font: inherit;
   font-size: 0.95rem;
   color: var(--text);
-  background: var(--grund);
-  border: 1px solid var(--rand);
+  background: var(--flaeche);
+  border: var(--strich) solid var(--text);
   border-radius: var(--radius);
-  padding: 9px 14px;
+  padding: 8px 14px;
   cursor: pointer;
-  transition: border-color var(--dauer-raus) ease-in, background-color var(--dauer-raus) ease-in;
+  transition: background-color var(--dauer-raus) ease-in;
 }
-.stufe:hover, button.chip:hover { border-color: var(--text); }
+.stufe:hover, button.chip:hover { background: var(--auswahl); }
+/* Gedrückt: Tinte und helle Schrift, damit der Unterschied nicht nur am Gelb hängt */
 .stufe[aria-pressed="true"], .chip[aria-pressed="true"] {
-  border-color: var(--akzent);
-  background: var(--akzent-flaeche);
+  color: var(--auf-text);
+  background: var(--text);
   font-weight: 600;
 }
 
 .hinweis-krise {
-  border-left: 2px solid var(--text);
+  border-left: 3px solid var(--text);
   padding: 4px 0 4px 14px;
   margin: 16px 0 0;
 }
@@ -288,22 +365,26 @@ legend .leise { font-weight: 400; }
   min-height: 46px;
   font: inherit;
   font-weight: 600;
-  color: var(--auf-akzent);
-  background: var(--akzent);
-  border: 1px solid var(--akzent);
+  color: var(--auf-text);
+  background: var(--text);
+  border: var(--strich) solid var(--text);
   border-radius: var(--radius);
   padding: 10px 20px;
   margin-top: 24px;
   cursor: pointer;
-  transition: opacity var(--dauer-raus) ease-in;
+  transition: opacity var(--dauer-raus) ease-in, background-color var(--dauer-raus) ease-in;
 }
-.knopf:hover { opacity: 0.88; }
+.knopf:hover { opacity: 0.86; }
 .knopf:disabled { opacity: 0.5; cursor: default; }
-.knopf.gross { min-height: 54px; font-size: 1.08rem; padding: 12px 28px; }
-.knopf.zweitrangig { color: var(--text); background: transparent; border-color: var(--leise); }
-.knopf.zweitrangig:hover { opacity: 1; border-color: var(--text); }
-.knopf.zweitrangig[aria-pressed="true"] { background: var(--akzent-flaeche); border-color: var(--akzent); }
+.knopf.gross { min-height: 56px; font-size: 1.1rem; padding: 12px 30px; }
+.knopf.zweitrangig { color: var(--text); background: transparent; }
+.knopf.zweitrangig:hover { opacity: 1; background: var(--auswahl); }
+.knopf.zweitrangig[aria-pressed="true"] { color: var(--auf-text); background: var(--text); }
 .knopf.zweitrangig.gefahr { color: var(--gefahr); }
+#block-schritt .knopf.zweitrangig:hover { background: var(--flaeche); }
+/* Hilfe fällt in jeder Ansicht auf, ohne Alarmfarbe */
+.knopf.zweitrangig.hilfe-knopf { background: var(--auswahl); }
+.knopf.zweitrangig.hilfe-knopf:hover { background: var(--flaeche); }
 
 .knopf-text {
   font: inherit;
@@ -318,7 +399,7 @@ legend .leise { font-weight: 400; }
 }
 .knopf-text:hover { text-decoration-thickness: 2px; }
 .knopf-text.gefahr { color: var(--gefahr); }
-.knopf-text.link { color: var(--akzent); font-weight: 600; padding-left: 0; }
+.knopf-text.link { font-weight: 600; padding-left: 0; }
 
 .reihe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .reihe .knopf { margin-top: 12px; }
@@ -347,37 +428,44 @@ legend .leise { font-weight: 400; }
   color: var(--leise);
 }
 #ansicht-mitnehmen .phasen { justify-content: flex-start; }
-.phasen li { padding-bottom: 6px; border-bottom: 2px solid var(--linie); }
-.phasen li.erledigt { border-bottom-color: var(--akzent); }
+.phasen li { padding-bottom: 6px; border-bottom: 3px solid var(--linie); }
+.phasen li.erledigt { border-bottom-color: var(--akzent-stark); }
 .phasen li[aria-current="step"] { color: var(--text); font-weight: 600; border-bottom-color: var(--text); }
 
 /* ------------------------------------------------------------ Gespräch */
+/* Die Blüte zeigt den Zustand: blass in Ruhe, pulsierend beim Warten, mit Ring beim Zuhören und Sprechen. */
 .kreis {
   position: relative;
-  width: 160px;
-  height: 160px;
-  border-radius: 50%;
-  background: var(--akzent);
+  width: 176px;
+  height: 176px;
   margin: 32px auto 28px;
   transition: opacity var(--dauer-rein) ease-out;
 }
+.kreis-bluete { display: block; width: 100%; height: 100%; }
 .kreis-ring {
   position: absolute;
   inset: -12px;
   border-radius: 50%;
-  border: 2px solid var(--akzent);
+  border: var(--strich) solid var(--text);
   opacity: 0;
 }
 /* Bewegung zeigt nur den Zustand des laufenden Gesprächs. */
-.kreis[data-zustand="ruhe"] { opacity: 0.35; }
+.kreis[data-zustand="ruhe"] { opacity: 0.4; }
 .kreis[data-zustand="verbinden"], .kreis[data-zustand="nachdenken"] { animation: warten 1.6s ease-in-out infinite; }
-.kreis[data-zustand="zuhoeren"] .kreis-ring { opacity: 0.5; }
+.kreis[data-zustand="zuhoeren"] .kreis-ring { opacity: 0.55; }
 .kreis[data-zustand="sprechen"] .kreis-ring { animation: welle 1.8s ease-out infinite; }
 
 @keyframes warten { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
 @keyframes welle { 0% { opacity: 0.6; transform: scale(0.94); } 100% { opacity: 0; transform: scale(1.2); } }
 
-.zustand { font-size: 1.2rem; margin: 0 0 4px; min-height: 1.6em; }
+.zustand {
+  font-family: "Fraunces", serif;
+  font-weight: 600;
+  font-size: 1.5rem;
+  line-height: 1.2;
+  margin: 0 0 6px;
+  min-height: 1.3em;
+}
 .dauer { font-variant-numeric: tabular-nums; margin: 0 0 8px; }
 
 /* ------------------------------------------------------------ Mein Weg */
@@ -385,8 +473,8 @@ legend .leise { font-weight: 400; }
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   margin: 28px 0 8px;
-  border-top: 1px solid var(--linie);
-  border-bottom: 1px solid var(--linie);
+  border-top: var(--strich) solid var(--text);
+  border-bottom: var(--strich) solid var(--text);
 }
 .kennzahlen div { padding: 20px 16px 18px 0; }
 .kennzahlen div + div { padding-left: 16px; border-left: 1px solid var(--linie); }
@@ -394,44 +482,55 @@ legend .leise { font-weight: 400; }
   margin: 0;
   font-family: "Fraunces", serif;
   font-weight: 600;
-  font-size: 2.1rem;
-  line-height: 1.1;
+  font-size: 2.6rem;
+  line-height: 1.05;
   font-variant-numeric: tabular-nums;
 }
 .kennzahlen dt { color: var(--leise); font-size: 0.92rem; }
 
-/* Der Pfad: eine durchgehende Linie mit Wegmarken. Oben steht, was als Nächstes kommt. */
+/* Der Pfad: eine durchgehende Linie mit Wegmarken. Oben steht, was als Nächstes kommt.
+   Ein gegangener Schritt blüht auf: Die Wegmarke wird zur Blüte. */
 .pfad { list-style: none; margin: 36px 0 0; padding: 0; }
-.pfad li { position: relative; padding: 0 0 32px 36px; }
+.pfad li { position: relative; padding: 0 0 32px 40px; }
 .pfad li::before {
   content: "";
   position: absolute;
-  left: 0;
-  top: 6px;
-  width: 14px;
-  height: 14px;
+  left: 2px;
+  top: 5px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  border: 2px solid var(--text);
+  border: var(--strich) solid var(--text);
   background: var(--grund);
   z-index: 1;
 }
 .pfad li::after {
   content: "";
   position: absolute;
-  left: 6px;
+  left: 9px;
   top: 6px;
   bottom: -6px;
   width: 2px;
-  background: var(--linie);
+  background: var(--text);
 }
 .pfad li:last-child { padding-bottom: 0; }
 .pfad li:last-child::after { display: none; }
 .pfad li.naechstes::before { border-style: dashed; }
-.pfad li.gegangen::before { background: var(--akzent); border-color: var(--akzent); }
+.pfad li.gegangen::before {
+  left: -3px;
+  top: 0;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 0;
+  background: var(--akzent-stark);
+  -webkit-mask: url("bluete.svg") center / contain no-repeat;
+  mask: url("bluete.svg") center / contain no-repeat;
+}
 
 .pfad h3 { font-size: 1rem; font-weight: 600; margin: 0 0 4px; }
 .pfad p { margin: 0 0 8px; }
-.pfad .zitat { font-size: 1.25rem; }
+.pfad .zitat { font-size: 1.3rem; }
 .pfad .marke-status { font-weight: 600; }
 .pfad .knopf-text { padding-left: 0; }
 
@@ -459,7 +558,7 @@ li.chip { display: inline-flex; align-items: center; gap: 4px; cursor: default; 
   padding: 10px 0;
   border-bottom: 1px solid var(--linie);
 }
-.themen input { width: 20px; height: 20px; accent-color: var(--akzent); }
+.themen input { width: 20px; height: 20px; accent-color: var(--text); }
 .themen label { margin: 0; font-weight: 400; font-size: 1rem; }
 .themen li.besprochen label { color: var(--leise); text-decoration: line-through; }
 
@@ -470,16 +569,18 @@ li.chip { display: inline-flex; align-items: center; gap: 4px; cursor: default; 
 dialog {
   width: min(92vw, 480px);
   color: var(--text);
-  background: var(--grund);
-  border: 1px solid var(--linie);
+  background: var(--flaeche);
+  border: var(--strich) solid var(--text);
   border-radius: var(--radius);
   padding: 28px;
   box-shadow: var(--schatten-schwebend);
   max-height: 88vh;
   overflow-y: auto;
 }
-dialog::backdrop { background: rgb(9 11 15 / 0.55); }
+dialog::backdrop { background: rgb(30 21 16 / 0.6); }
+dialog input[type="text"], dialog input[type="password"] { background: var(--grund); }
 
+dialog h2 { font-family: "Fraunces", serif; font-size: 1.6rem; line-height: 1.15; }
 dialog h3 { font-size: 1rem; font-weight: 600; margin: 24px 0 6px; }
 
 .hilfe-liste { list-style: none; margin: 16px 0 0; padding: 0; }
@@ -496,14 +597,6 @@ dialog h3 { font-size: 1rem; font-weight: 600; margin: 24px 0 6px; }
 .hilfe-liste .knopf { margin: 0; white-space: nowrap; text-decoration: none; }
 #formular-strategien input { margin-top: 8px; }
 #formular-strategien .knopf { margin-top: 12px; }
-.unsichtbar {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 
 .einklappbar { margin-top: 16px; border-top: 1px solid var(--linie); }
 .einklappbar > summary { cursor: pointer; font-weight: 600; padding: 14px 0 4px; }
@@ -515,7 +608,7 @@ dialog h3 { font-size: 1rem; font-weight: 600; margin: 24px 0 6px; }
   bottom: calc(env(safe-area-inset-bottom) + 24px);
   transform: translateX(-50%);
   max-width: min(92vw, 440px);
-  color: var(--grund);
+  color: var(--auf-text);
   background: var(--text);
   border-radius: var(--radius);
   padding: 12px 18px;
@@ -528,9 +621,13 @@ dialog h3 { font-size: 1rem; font-weight: 600; margin: 24px 0 6px; }
 @media (max-width: 640px) {
   html { font-size: 16px; }
   .app { padding: 0 20px; }
-  .kopf { min-height: 60px; }
-  main { padding: 28px 0 40px; }
-  h1 { font-size: 1.8rem; }
+  .kopf { min-height: 62px; }
+  main { padding: 24px 0 40px; }
+  h1 { font-size: 2.25rem; }
+
+  /* Bild flach über dem Satz, damit der Knopf zum Gespräch nah bleibt */
+  .auftakt { grid-template-columns: 1fr; gap: 20px; }
+  .auftakt .tal { order: -1; aspect-ratio: 2 / 1; }
 
   /* Schwebende Leiste unten, wie in der Hybrid-App */
   .tabs {
@@ -540,8 +637,8 @@ dialog h3 { font-size: 1rem; font-weight: 600; margin: 24px 0 6px; }
     bottom: calc(env(safe-area-inset-bottom) + 10px);
     z-index: 2;
     justify-content: space-around;
-    background: var(--grund);
-    border: 1px solid var(--linie);
+    background: var(--flaeche);
+    border: var(--strich) solid var(--text);
     border-radius: var(--radius);
     box-shadow: var(--schatten-schwebend);
     padding: 4px;
@@ -553,14 +650,15 @@ dialog h3 { font-size: 1rem; font-weight: 600; margin: 24px 0 6px; }
     font-size: 0.78rem;
     padding: 8px 4px 6px;
     border-bottom: 0;
-    border-top: 2px solid transparent;
+    border-top: 3px solid transparent;
   }
-  .tab[aria-current="page"] { border-top-color: var(--akzent); }
+  .tab[aria-current="page"] { border-top-color: var(--akzent-stark); }
   /* Platz für die Leiste, solange sie zu sehen ist */
-  .app:has(.tabs:not([hidden])) .fuss { padding-bottom: calc(env(safe-area-inset-bottom) + 92px); }
-  .toast { bottom: calc(env(safe-area-inset-bottom) + 92px); }
+  .app:has(.tabs:not([hidden])) .fuss { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
+  .toast { bottom: calc(env(safe-area-inset-bottom) + 96px); }
 
-  .kennzahlen dd { font-size: 1.7rem; }
+  #block-schritt { padding: 20px; }
+  .kennzahlen dd { font-size: 2rem; }
   .kennzahlen div { padding-right: 8px; }
   .kennzahlen div + div { padding-left: 12px; }
   .zeile-neu { grid-template-columns: 1fr; }
